@@ -99,6 +99,25 @@ it('refuses a config mapping whose target contains a denied key', function (): v
         ->and(config('services.payments.mode'))->toBe('test');
 });
 
+it('keeps the built-in config denials when the host replaces the denylist', function (): void {
+    config()->set('nvl-settings.overrides.denied', ['mail.*']);
+    config()->set('nvl-settings.overrides.enabled', true);
+    config()->set(['app.debug' => false, 'app.name' => 'Original', 'mail.default' => 'smtp']);
+    $this->defineSettings([
+        'platform.debug' => ['type' => SettingType::Boolean, 'default' => true, 'overrides' => 'app.debug'],
+        'platform.application' => ['type' => SettingType::Json, 'default' => ['key' => 'replaced'], 'overrides' => 'app'],
+        'platform.mailer' => ['type' => SettingType::Text, 'default' => 'log', 'overrides' => 'mail.default'],
+        'platform.name' => ['type' => SettingType::Text, 'default' => 'Platform', 'overrides' => 'app.name'],
+    ]);
+
+    app(ConfigOverrideApplier::class)->apply();
+
+    expect(config('app.debug'))->toBeFalse()
+        ->and(config('app.key'))->not->toBe('replaced')
+        ->and(config('mail.default'))->toBe('smtp')
+        ->and(config('app.name'))->toBe('Platform');
+});
+
 it('treats an equivalent write as a no-op when storage reorders definition metadata', function (): void {
     $this->defineSettings([
         'catalog.tax_rate' => [
@@ -127,6 +146,26 @@ it('stores decimal text without surrounding whitespace', function (): void {
     expect($stored['value'])->toBe('0.25')
         ->and(Setting::query()->firstOrFail()->getRawOriginal('value'))->toBe('0.25')
         ->and(SettingType::Decimal->serialize("\t1e3 "))->toBe('1e3');
+});
+
+it('stores float decimals as exact plain decimal text', function (): void {
+    $this->defineSettings([
+        'catalog.tolerance' => ['type' => SettingType::Decimal, 'default' => 0.00001],
+    ]);
+
+    $definitionOnly = app(SettingRepository::class)->get('catalog.tolerance');
+    $stored = settingsSetForTest('catalog.tolerance', 1234567.891234567);
+    $row = Setting::query()->firstOrFail();
+
+    expect($definitionOnly)->toBe('0.00001')
+        ->and($stored['value'])->toBe('1234567.891234567')
+        ->and($row->getRawOriginal('value'))->toBe('1234567.891234567')
+        ->and($row->getRawOriginal('fallback'))->toBe('0.00001')
+        ->and(SettingType::Decimal->serialize(1.0E25))->toBe('10000000000000000000000000')
+        ->and(SettingType::Decimal->serialize(-1.5E-7))->toBe('-0.00000015')
+        ->and(SettingType::Decimal->serialize(0.2))->toBe('0.2')
+        ->and(SettingType::Decimal->serialize(2.0))->toBe('2')
+        ->and(SettingType::Decimal->serialize(-0.0))->toBe('0');
 });
 
 it('diagnoses a settings table on a prefixed connection', function (): void {

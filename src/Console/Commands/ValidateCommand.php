@@ -52,6 +52,10 @@ final class ValidateCommand extends Command
                 JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT,
             ));
         } else {
+            foreach ($status['missing_roots'] as $root) {
+                $this->warn("Settings discovery root [{$root}] matches no directory and contributes no definitions.");
+            }
+
             $this->info(sprintf(
                 'Validated %d definitions from %d source files.',
                 $status['definition_count'],

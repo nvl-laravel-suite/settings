@@ -42,6 +42,31 @@ it('isolates the same setting key and retained cache between native owners', fun
     expect(fn () => $manager->get('interface.theme'))->toThrow(OwnershipViolation::class);
 });
 
+it('resets an owner override to the current definition instead of its stale fallback', function (): void {
+    $repository = app(DefinitionRepository::class);
+    $repository->fake([
+        'billing.currency' => ['type' => SettingType::Text, 'default' => 'EUR', 'tenant_override' => true, 'metadata' => ['group' => 'billing']],
+    ]);
+    $runner = app(OwnershipRunner::class);
+    $actor = OwnershipActor::query()->firstOrFail();
+    $owner = OwnershipCompany::query()->findOrFail(7);
+    $created = $runner->run($owner, $actor, fn (): array => app(SettingWriter::class)->set('billing.currency', 'USD', $actor, 0));
+    $repository->fake([
+        'billing.currency' => ['type' => SettingType::Enum, 'default' => 'BGN', 'rules' => ['in:BGN,EUR,USD'], 'tenant_override' => true, 'metadata' => ['group' => 'pricing']],
+    ]);
+
+    $reset = $runner->run($owner, $actor, fn (): array => app(SettingWriter::class)->reset('billing.currency', $actor, $created['revision']));
+    $row = $runner->run($owner, $actor, fn (): Setting => Setting::query()->firstOrFail());
+
+    expect($reset['value'])->toBe('BGN')
+        ->and($reset['type'])->toBe(SettingType::Enum)
+        ->and($reset['definition_hash'])->toBe($repository->get('billing.currency')->hash())
+        ->and($row->getRawOriginal('fallback'))->toBe('BGN')
+        ->and($row->metadata)->toBe(['group' => 'pricing'])
+        ->and($runner->run($owner, $actor, fn (): mixed => app(SettingManager::class)->get('billing.currency')))->toBe('BGN')
+        ->and($runner->run(OwnershipCompany::query()->findOrFail(8), $actor, fn (): mixed => app(SettingManager::class)->get('billing.currency')))->toBe('BGN');
+});
+
 it('projects only central config mapped rows and restores a retained runtime after failure', function (): void {
     app(DefinitionRepository::class)->fake([
         'branding.name' => ['type' => SettingType::Text, 'default' => 'Default', 'tenant_override' => true],

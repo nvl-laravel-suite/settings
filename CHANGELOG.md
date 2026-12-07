@@ -5,6 +5,19 @@ All notable changes to `nvl/settings` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Delete pruning refuses to remove stored overrides when discovery finds no definitions at all, unless `nvl:settings:sync --force` (or `SettingWriter::sync(force: true)`) confirms it. A deploy without its settings directory can no longer prune every override.
+- A configured discovery root or pattern that matches no directory is reported instead of passing silently: `nvl:settings:validate` prints a warning and lists it in `missing_roots`, and `nvl:settings:doctor` adds the advisory `definitions.roots` warning. Neither fails, so an install without the default `settings` directory stays healthy.
+- The built-in config override denials (`app.key`, `app.debug`, `app.env`, `app.timezone`, `database.*`, `cache.*`, `nvl-settings.*`) always apply. A host `nvl-settings.overrides.denied` list, which Core merges by replacement, previously dropped them.
+- `reset` stores the current definition's type, fallback, hash and metadata, so a reset owner override reads the current default instead of the stale fallback captured at its first write.
+- Float decimals are stored as exact plain decimal text (`0.00001` instead of `1.0E-5`, `1234567.891234567` instead of the rounded `1234567.8912346`), for values and definition defaults.
+
+### Changed
+
+- `nvl-settings.overrides.denied` defaults to `[]` and only adds host patterns to the built-in denials.
+- Documented that definition sync reconciles only the partition it runs in, that writes after `nvl:settings:sync` need the reader's current revision, and that observer vetoes apply to sync prunes, not to quiet reconciliation.
+
 ## [7.4.0] - 2026-11-17
 
 ### Fixed

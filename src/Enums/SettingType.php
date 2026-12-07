@@ -131,7 +131,7 @@ enum SettingType: string
         }
 
         if (is_float($value) && is_finite($value)) {
-            return (string) $value;
+            return $this->plainDecimal($value);
         }
 
         if (is_string($value) && is_numeric($value)) {
@@ -139,6 +139,45 @@ enum SettingType: string
         }
 
         throw new InvalidArgumentException('Decimal settings require a finite numeric value.');
+    }
+
+    /**
+     * Format a finite float as its shortest round-trip decimal without exponent notation.
+     * `%H` is the locale-independent general format, so LC_NUMERIC cannot change the stored text.
+     */
+    private function plainDecimal(float $value): string
+    {
+        $shortest = sprintf('%.17H', $value);
+
+        for ($precision = 1; $precision < 17; $precision++) {
+            $candidate = sprintf('%.'.$precision.'H', $value);
+
+            if ((float) $candidate === $value) {
+                $shortest = $candidate;
+                break;
+            }
+        }
+
+        if (preg_match('/^(-?)(\d+)(?:\.(\d*))?(?:E([+-]?\d+))?$/', $shortest, $parts) !== 1) {
+            throw new InvalidArgumentException('Decimal settings require a finite numeric value.');
+        }
+
+        $integer = $parts[2];
+        $digits = $integer.($parts[3] ?? '');
+        $point = strlen($integer) + (int) ($parts[4] ?? 0);
+
+        if ($point <= 0) {
+            $digits = str_repeat('0', 1 - $point).$digits;
+            $point = 1;
+        } elseif ($point > strlen($digits)) {
+            $digits .= str_repeat('0', $point - strlen($digits));
+        }
+
+        $whole = ltrim(substr($digits, 0, $point), '0');
+        $fraction = rtrim(substr($digits, $point), '0');
+        $plain = ($whole === '' ? '0' : $whole).($fraction === '' ? '' : '.'.$fraction);
+
+        return $plain === '0' ? '0' : $parts[1].$plain;
     }
 
     /**

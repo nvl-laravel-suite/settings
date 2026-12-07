@@ -42,7 +42,7 @@
                 {
                     "name": "ownershipEnvelope",
                     "type": "?Nvl\\Support\\Ownership\\ValueObjects\\OwnershipJobEnvelope",
-                    "visibility": "public",
+                    "visibility": "private",
                     "required": false,
                     "default_expression": "NULL"
                 },

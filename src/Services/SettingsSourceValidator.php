@@ -20,8 +20,9 @@ final readonly class SettingsSourceValidator
 
     /**
      * Return a sanitized deterministic discovery and definition status.
+     * Configured roots that match no directory are listed in missing_roots without invalidating the sources.
      *
-     * @return array{valid: bool, source_count: int, definition_count: int, namespaces: list<string>, source_files: list<string>, checksum: string, error: null}
+     * @return array{valid: bool, source_count: int, definition_count: int, namespaces: list<string>, source_files: list<string>, missing_roots: list<string>, checksum: string, error: null}
      */
     public function inspect(): array
     {
@@ -35,6 +36,6 @@ final readonly class SettingsSourceValidator
         sort($namespaces);
         sort($sourceFiles);
 
-        return ['valid' => true, 'source_count' => count($map), 'definition_count' => count($definitions), 'namespaces' => $namespaces, 'source_files' => $sourceFiles, 'checksum' => $this->definitions->checksum($map), 'error' => null];
+        return ['valid' => true, 'source_count' => count($map), 'definition_count' => count($definitions), 'namespaces' => $namespaces, 'source_files' => $sourceFiles, 'missing_roots' => $this->definitions->missingRoots(), 'checksum' => $this->definitions->checksum($map), 'error' => null];
     }
 }

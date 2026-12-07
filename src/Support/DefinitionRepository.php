@@ -114,6 +114,37 @@ final class DefinitionRepository
     }
 
     /**
+     * Return configured discovery entries, including wildcard patterns, that match no directory.
+     * Discovery skips them, so diagnostics report them instead of failing.
+     *
+     * @internal
+     *
+     * @return list<string>
+     */
+    public function missingRoots(): array
+    {
+        $missing = [];
+
+        foreach ($this->configuredPaths() as $path) {
+            if (! is_string($path) || $this->rootsFor($path) === []) {
+                $missing[] = is_string($path) ? $path : get_debug_type($path);
+            }
+        }
+
+        return $missing;
+    }
+
+    /**
+     * Determine whether real discovery produced no definitions. A test fake is an explicit definition set.
+     *
+     * @internal
+     */
+    public function discoveredNoDefinitions(): bool
+    {
+        return ! $this->faked && $this->all() === [];
+    }
+
+    /**
      * Load and validate definitions from the discovery map.
      *
      * @param  array<string, string>|null  $map
@@ -318,8 +349,7 @@ final class DefinitionRepository
     protected function discover(): array
     {
         $map = [];
-        $configuredPaths = config('nvl-settings.discovery.paths', []);
-        $paths = is_array($configuredPaths) ? $configuredPaths : [];
+        $paths = $this->configuredPaths();
         $configuredPatterns = config('nvl-settings.discovery.patterns', [
             '*.settings.php',
             '*.settings.json',
@@ -345,13 +375,7 @@ final class DefinitionRepository
                 continue;
             }
 
-            foreach (glob($glob, GLOB_ONLYDIR) ?: [] as $dir) {
-                $root = realpath($dir);
-
-                if ($root === false || ! is_dir($root)) {
-                    continue;
-                }
-
+            foreach ($this->rootsFor($glob) as $root) {
                 $finder = Finder::create()
                     ->files()
                     ->in($root)
@@ -400,6 +424,38 @@ final class DefinitionRepository
         ksort($map);
 
         return $map;
+    }
+
+    /**
+     * Return the configured discovery path entries.
+     *
+     * @return array<array-key, mixed>
+     */
+    private function configuredPaths(): array
+    {
+        $paths = config('nvl-settings.discovery.paths', []);
+
+        return is_array($paths) ? $paths : [];
+    }
+
+    /**
+     * Resolve one configured path or glob to existing real directories.
+     *
+     * @return list<string>
+     */
+    private function rootsFor(string $glob): array
+    {
+        $roots = [];
+
+        foreach (glob($glob, GLOB_ONLYDIR) ?: [] as $directory) {
+            $root = realpath($directory);
+
+            if ($root !== false && is_dir($root)) {
+                $roots[] = $root;
+            }
+        }
+
+        return $roots;
     }
 
     /**

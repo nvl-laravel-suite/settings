@@ -32,10 +32,18 @@ Adoption runs through nvl:adopt with reviewed, checkpointed batches and an expli
 
 - Requires the Core release that adds `AdoptionAdapter::assertCheckpoint()`, which the settings adoption adapter implements to refuse resuming over deleted or changed staged overrides.
 - Eloquent actors are reloaded from the write connection in `SettingWriter` and in every `nvl:adopt settings` phase. Authorization failures now carry Core's messages (`A persisted canonical actor is required.`, `The actor is unavailable.`) instead of the writer's own; match on `AuthorizationException`, not its message.
-- A model observer or listener that returns `false` from `saving`, `updating`, `creating` or `deleting` on a setting now makes `set`, `reset` and `sync` throw `SettingWriteRejectedException` and roll back. Before, the call reported success. Remove such vetoes or handle the exception.
+- A model observer or listener that returns `false` from `saving`, `updating`, `creating` or `deleting` on a setting now makes `set`, `reset` and a `sync` prune (orphan or delete) throw `SettingWriteRejectedException` and roll back. Before, the call reported success. Definition reconciliation saves quietly, so observers do not see or veto it. Remove such vetoes or handle the exception.
 - `nvl:settings:doctor` fails `schema.index.identity` for a partial, invalid or not-ready unique identity index. Replace it with the package's complete unique index.
 - A resumed `nvl:adopt settings apply` refuses when an override it already staged was deleted or changed. Find what removed or changed it and restore the staged row before resuming; the run never rewinds or rewrites it.
 - Definitions remain file-defined. Keep runtime create, rename, retype and delete of arbitrary settings in the host, and adopt only overrides of definitions added to source.
+
+## Unreleased: discovery roots, config denials, resets and decimal floats
+
+- `nvl:settings:sync --prune` and `sync.prune=delete` refuse to delete stored overrides when discovery finds no definitions at all. Pass `--force` (or `force: true` to `SettingWriter::sync`) only after removing every definition deliberately.
+- A configured discovery root or pattern that matches no directory still contributes no definitions, but `nvl:settings:validate` now prints a warning and lists it under `missing_roots`, and `nvl:settings:doctor` reports it in the advisory `definitions.roots` warning. Neither fails, including under `--strict`. Check these after deploying; an install without file definitions can set `'paths' => []`.
+- The config override denials `app.key`, `app.debug`, `app.env`, `app.timezone`, `database.*`, `cache.*` and `nvl-settings.*` are built in and always apply. `nvl-settings.overrides.denied` now defaults to `[]` and only adds host patterns; a host list no longer replaces the built-in denials. A mapping that relied on replacing them is no longer projected.
+- `reset` refreshes the row's type, fallback, definition hash and metadata from the current definition, so a reset owner row reads the current default instead of the fallback captured at its first write. `sync` still reconciles only the partition it runs in.
+- A float decimal is stored as its exact shortest decimal text without exponent notation (`0.00001`, not `1.0E-5`; `1234567.891234567`, not `1234567.8912346`). Stored rows are not rewritten. A definition whose float default changes text gets a new definition hash, so the next `nvl:settings:sync` updates its synchronized row once.
 
 ## Unreleased: NUL-free text and exact JSON floats
 

@@ -53,7 +53,7 @@ final class PlatformSettingsRuntime
         }
     }
 
-    /** Restore only the allowlisted configuration values that this lifecycle changed. */
+    /** Restore only the mapped configuration values that this lifecycle changed. */
     public function restore(): void
     {
         $original = array_pop($this->originals);

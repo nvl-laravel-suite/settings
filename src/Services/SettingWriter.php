@@ -23,6 +23,7 @@ use Nvl\Settings\Enums\SettingPruneStrategy;
 use Nvl\Settings\Enums\SettingType;
 use Nvl\Settings\Events\SettingChanged;
 use Nvl\Settings\Exceptions\DuplicateSettingException;
+use Nvl\Settings\Exceptions\InvalidDefinitionException;
 use Nvl\Settings\Exceptions\SettingWriteRejectedException;
 use Nvl\Settings\Exceptions\StaleSettingVersionException;
 use Nvl\Settings\Models\Setting;
@@ -223,7 +224,11 @@ final readonly class SettingWriter
         return SettingRecord::resolved($definition, $setting);
     }
 
-    /** Clear an override only at its exact revision and return its resolved fallback metadata.
+    /**
+     * Clear an override only at its exact revision and return its resolved fallback metadata.
+     * The row takes the current definition's type, fallback, hash and metadata, because definition
+     * synchronization reconciles only the partition it runs in.
+     *
      * @return Resolved
      */
     public function reset(string $key, Authenticatable|SystemActor $actor, int $expectedRevision): array
@@ -243,10 +248,20 @@ final readonly class SettingWriter
             if (! $setting->isCustomised()) {
                 return $setting;
             }
-            $setting->value = null;
-            $setting->has_override = false;
-            $setting->valid_from = null;
-            $setting->valid_until = null;
+            $definitionChanged = $setting->definition_hash !== $definition->hash();
+            $setting->fill([
+                'type' => $definition->type,
+                'value' => null,
+                'has_override' => false,
+                'fallback' => $definition->default,
+                'definition_hash' => $definition->hash(),
+                'orphaned_at' => null,
+                'valid_from' => null,
+                'valid_until' => null,
+            ]);
+            if ($definitionChanged) {
+                $setting->metadata = $definition->metadata;
+            }
             if (! $setting->save()) {
                 throw SettingWriteRejectedException::forKey($key);
             }
@@ -263,6 +278,8 @@ final readonly class SettingWriter
     /**
      * Reconcile source definitions as an explicit deployment operation, preserving valid overrides by default.
      * No arbitrary value, actor, or ownership input is accepted by this infrastructure operation.
+     * Delete pruning refuses to remove stored overrides when discovery found no definitions at all,
+     * unless $force confirms that the empty definition set is intended.
      *
      * @return array{synchronized: int, orphans: int, failures: list<string>}
      */
@@ -270,6 +287,7 @@ final readonly class SettingWriter
         ?string $provider = null,
         SettingPruneStrategy $prune = SettingPruneStrategy::Orphan,
         bool $dryRun = false,
+        bool $force = false,
     ): array {
         if ($provider !== null && preg_match('/^[A-Za-z0-9_-]{1,100}$/', $provider) !== 1) {
             throw new InvalidArgumentException('The provider namespace is invalid.');
@@ -279,8 +297,8 @@ final readonly class SettingWriter
             static fn (Definition $definition): bool => $provider === null || $definition->namespace === $provider);
 
         return $dryRun
-            ? $this->preview($definitions, $provider, $prune)
-            : $this->synchronize($definitions, $provider, $prune);
+            ? $this->preview($definitions, $provider, $prune, $force)
+            : $this->synchronize($definitions, $provider, $prune, $force);
     }
 
     /**
@@ -293,13 +311,19 @@ final readonly class SettingWriter
         array $definitions,
         ?string $provider,
         SettingPruneStrategy $prune,
+        bool $force,
     ): array {
         $existing = $this->settingsByFullKey($this->existingQuery($provider)->get(), $definitions);
-        $orphanCount = $prune === SettingPruneStrategy::Ignore
-            ? 0
-            : $existing->keys()->diff(array_keys($definitions))->count();
+        $orphaned = $prune === SettingPruneStrategy::Ignore
+            ? $existing->take(0)
+            : $existing->reject(static fn (Setting $setting): bool => isset($definitions[$setting->fullKey()]));
+        $failures = $this->storedValueFailures($definitions, $existing);
+        $refusal = $this->emptyDiscoveryDeletionRefusal($orphaned, $prune, $force);
+        if ($refusal !== null) {
+            $failures[] = $refusal;
+        }
 
-        return ['synchronized' => count($definitions), 'orphans' => $orphanCount, 'failures' => $this->storedValueFailures($definitions, $existing)];
+        return ['synchronized' => count($definitions), 'orphans' => $orphaned->count(), 'failures' => $failures];
     }
 
     /**
@@ -314,6 +338,7 @@ final readonly class SettingWriter
         array $definitions,
         ?string $provider,
         SettingPruneStrategy $prune,
+        bool $force,
     ): array {
         $connection = $this->database->connection((SettingModelRegistry::newInstance())->getConnectionName());
 
@@ -321,9 +346,18 @@ final readonly class SettingWriter
             $definitions,
             $provider,
             $prune,
+            $force,
         ): array {
             $now = now();
             $existing = $this->settingsByFullKey($this->existingQuery($provider)->lockForUpdate()->get(), $definitions);
+            $refusal = $this->emptyDiscoveryDeletionRefusal(
+                $existing->reject(static fn (Setting $setting): bool => isset($definitions[$setting->fullKey()])),
+                $prune,
+                $force,
+            );
+            if ($refusal !== null) {
+                throw new InvalidDefinitionException($refusal);
+            }
 
             foreach ($definitions as $fullKey => $definition) {
                 $setting = $existing->get($fullKey);
@@ -497,6 +531,26 @@ final readonly class SettingWriter
                 throw SettingWriteRejectedException::forKey($setting->fullKey());
             }
         }
+    }
+
+    /**
+     * Explain why delete pruning must stop when discovery found nothing while stored overrides would be removed.
+     *
+     * @param  Collection<string, Setting>  $orphaned
+     */
+    private function emptyDiscoveryDeletionRefusal(
+        Collection $orphaned,
+        SettingPruneStrategy $prune,
+        bool $force,
+    ): ?string {
+        if ($force || $prune !== SettingPruneStrategy::Delete || ! $this->definitions->discoveredNoDefinitions()) {
+            return null;
+        }
+
+        $overrides = $orphaned->filter(static fn (Setting $setting): bool => $setting->has_override)->count();
+
+        return $overrides === 0 ? null : "Settings discovery found no definitions; refusing to delete {$overrides} stored overrides. "
+            .'Check nvl-settings.discovery.paths, or force the prune if every definition was removed intentionally.';
     }
 
     private function assertOverrideAllowed(Definition $definition): void

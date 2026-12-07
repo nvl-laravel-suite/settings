@@ -11,12 +11,21 @@ use Nvl\Settings\Support\Definition;
 use Nvl\Settings\Support\DefinitionRepository;
 
 /**
- * Projects allowlisted platform setting values into Laravel configuration.
+ * Projects explicitly mapped platform setting values into Laravel configuration.
+ *
+ * Only source-controlled definitions that declare an `overrides` target are projected. The built-in
+ * denylist always applies; `nvl-settings.overrides.denied` adds host patterns and cannot remove it.
  *
  * @internal
  */
 final readonly class PlatformConfigWriter
 {
+    /** Configuration targets that are never projected, whatever the host denylist contains. */
+    private const array BUILT_IN_DENIED = [
+        'app.key', 'app.debug', 'app.env', 'app.timezone',
+        'database.*', 'cache.*', 'nvl-settings.*',
+    ];
+
     /**
      * Create the platform configuration writer.
      */
@@ -45,7 +54,7 @@ final readonly class PlatformConfigWriter
         }
     }
 
-    /** @return array<string, mixed> The current values of allowlisted, existing targets. */
+    /** @return array<string, mixed> The current values of permitted, existing targets. */
     public function snapshot(): array
     {
         $values = [];
@@ -73,9 +82,9 @@ final readonly class PlatformConfigWriter
             return false;
         }
 
-        $denied = config('nvl-settings.overrides.denied', []);
+        $configured = config('nvl-settings.overrides.denied', []);
 
-        foreach (is_array($denied) ? $denied : [] as $pattern) {
+        foreach ([...self::BUILT_IN_DENIED, ...(is_array($configured) ? $configured : [])] as $pattern) {
             if (is_string($pattern)
                 && (Str::is($pattern, $definition->overrides) || str_starts_with($pattern, $definition->overrides.'.'))) {
                 return false;

@@ -27,9 +27,9 @@ return [
 
 Leaves may contain multiple dot-separated segments. Define the scope as its own map key. Each segment permits 100 characters, and a complete leaf permits 255. Duplicate full keys and changes to the scope boundary of an existing row are rejected. For host presentation, `PresentationCatalog` exposes scope and setting metadata using `metadata.group`, `metadata.label`, `metadata.hint` and `position`.
 
-Per-setting fields are `type`, `default`, `description`, `rules`, `position`, `overrides`, `tenant_override`, `metadata`; unknown keys reject. Types are `SettingType::Text` (`string`), `Integer` (`int`), `Decimal`, `Boolean` (`bool`), `Json`, `Enum`, `Date`, `DateTime`. Exact runtime codecs/rules decide accepted values; decimal values are canonical strings after decoding; text and enum values reject NUL bytes; JSON floats keep their zero fraction (`1.0` reads back as `1.0`). Null defaults/overrides need compatible validation rules. `SettingsRules::integerListBetween` and `integerMapBetween` support bounded structured integer settings.
+Per-setting fields are `type`, `default`, `description`, `rules`, `position`, `overrides`, `tenant_override`, `metadata`, `config_key`; unknown keys reject. `config_key` names the config path `EffectiveValueResolver` reads after an active override; it does not project values into config (that is `overrides`). Types are `SettingType::Text` (`string`), `Integer` (`int`), `Decimal`, `Boolean` (`bool`), `Json`, `Enum`, `Date`, `DateTime`. Exact runtime codecs/rules decide accepted values; decimal values are canonical strings after decoding, and a float decimal is stored as its exact shortest plain decimal text (`0.00001`, never `1.0E-5`); text and enum values reject NUL bytes; JSON floats keep their zero fraction (`1.0` reads back as `1.0`). Null defaults/overrides need compatible validation rules. `SettingsRules::integerListBetween` and `integerMapBetween` support bounded structured integer settings.
 
-Discovery defaults to `settings`, recursively includes PHP/JSON definitions, does not follow symlinks, and bounds file count (1,000), bytes (262,144/file) and JSON depth (64). Configure roots deliberately. `DefinitionRepository::fake` is a host-test seam, not a production definition source.
+Discovery defaults to `settings`, recursively includes PHP/JSON definitions, does not follow symlinks, and bounds file count (1,000), bytes (262,144/file) and JSON depth (64). Configure roots deliberately: a root that matches no directory contributes no definitions, and only produces a validate warning (`missing_roots`) and the advisory doctor check `definitions.roots`. Set `'paths' => []` when the host has no file definitions. `DefinitionRepository::fake` is a host-test seam, not a production definition source.
 
 ## Read effective values and write with revisions
 
@@ -56,7 +56,7 @@ $reset = $writer->reset('site.title', $actor,
 
 Use `EffectiveValueResolver` when a host needs an active override followed by `config_key` or key-based config lookup. Its default final fallback is the supplied caller value. `SettingFallbackPolicy::DefinitionDefault` chooses the source definition default when available. Explicit null, false, and zero remain effective values.
 
-`set` accepts `?int $expectedRevision`, default null. Null permits first creation but cannot update an existing row; prefer zero to assert absence explicitly. Existing rows require exact positive revisions, and null cannot bypass CAS. `reset` accepts only a positive revision and requires an existing row; resetting an already-uncustomized row is a no-op. Unknown keys and bad values fail inside the service. Handle `UnknownSettingException`, `StaleSettingVersionException`, validation exceptions and authorization exceptions at the host transport boundary.
+`set` accepts `?int $expectedRevision`, default null. Null permits first creation but cannot update an existing row; prefer zero to assert absence explicitly. Existing rows require exact positive revisions, and null cannot bypass CAS. `reset` accepts only a positive revision and requires an existing row; resetting an already-uncustomized row is a no-op. A reset row takes the current definition's type, fallback, hash and metadata. After `nvl:settings:sync` every defined key has a row at revision 1 or later, so read the current revision rather than assuming zero. Unknown keys and bad values fail inside the service. Handle `UnknownSettingException`, `StaleSettingVersionException`, validation exceptions and authorization exceptions at the host transport boundary.
 
 ## Validity windows and transaction boundaries
 
@@ -84,7 +84,7 @@ Set `nvl-settings.models.setting` to a concrete subclass of `Nvl\Settings\Models
 
 Without native Ownership, settings operate in global unowned scope. With it enabled, adopt/register `settings.values` and enter an admitted owner/central scope; unresolved context denies value access. The package does not translate an old tenant column into authority. Owner-varying definitions need `tenant_override: true`; central config mappings must not vary by owner.
 
-Config projection is opt-in through `nvl-settings.overrides.enabled`. A definition's `overrides` names a trusted, permitted Laravel config key. Denied targets include app secrets/environment/timezone, database/cache and the package's own config. Use the complete lifecycle boundary:
+Config projection is opt-in through `nvl-settings.overrides.enabled`. A source-controlled definition's `overrides` names the explicit Laravel config key it projects; there is no separate allowlist. The built-in denials (`app.key`, `app.debug`, `app.env`, `app.timezone`, `database.*`, `cache.*`, `nvl-settings.*`) always apply, and `nvl-settings.overrides.denied` only adds host patterns. A target containing a denied key, such as `app`, is denied too. Use the complete lifecycle boundary:
 
 ```php
 use Nvl\Settings\Services\PlatformSettingsRuntime;
@@ -104,7 +104,7 @@ php artisan nvl:settings:sync --dry-run
 php artisan nvl:settings:doctor --strict --format=json
 ```
 
-After reviewing the plan, `nvl:settings:sync` reconciles definitions without overwriting live overrides. `sync.prune` chooses `orphan`, `delete` or `ignore`; do not silently change pruning policy. `nvl:settings:cache` rebuilds definition discovery; `nvl:settings:clear` clears its cache. `nvl:settings:list` reports configured definitions.
+After reviewing the plan, `nvl:settings:sync` reconciles definitions without overwriting live overrides, in the partition it runs in only. `sync.prune` chooses `orphan`, `delete` or `ignore`; do not silently change pruning policy. Delete pruning refuses to remove stored overrides when discovery finds no definitions; `--force` is only for deliberately removing every definition. `nvl:settings:cache` rebuilds definition discovery; `nvl:settings:clear` clears its cache. `nvl:settings:list` reports configured definitions.
 
 `nvl:settings:adopt <manifest>` plans a reviewed staged legacy import; `--apply` requires host policy permission for `SystemActor::Background`. Version-one manifest keys are `version`, optional `source_connection`, `source_table`, optional `key_column`/`value_column` (default `key`/`value`), `expected_count`, explicit `key_replacements` and `expected_revisions`. Counts must match replacements; every target requires zero for absence or its current positive revision. Source reads stop after the declared count plus one sentinel. The default maximum is 10,000 records and 1,048,576 manifest bytes.
 

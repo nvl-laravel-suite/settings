@@ -428,7 +428,7 @@ public function set(string $key, mixed $value, Illuminate\Contracts\Auth\Authent
 @param array{valid_from?: (DateTimeInterface | string | null), valid_until?: (DateTimeInterface | string | null)} $options
 @return Resolved
 resolved @return array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}
-public function sync(?string $provider=null, Nvl\Settings\Enums\SettingPruneStrategy $prune=\Nvl\Settings\Enums\SettingPruneStrategy::Orphan, bool $dryRun=false): array
+public function sync(?string $provider=null, Nvl\Settings\Enums\SettingPruneStrategy $prune=\Nvl\Settings\Enums\SettingPruneStrategy::Orphan, bool $dryRun=false, bool $force=false): array
 @return array{synchronized: int, orphans: int, failures: list<string>}
 ```
 
@@ -463,7 +463,7 @@ resolved @return list<array{key: string, severity: ('error' | 'warning' | 'info'
 final readonly class Nvl\Settings\Services\SettingsSourceValidator
 public function __construct(Nvl\Settings\Support\DefinitionRepository $definitions): mixed
 public function inspect(): array
-@return array{valid: bool, source_count: int, definition_count: int, namespaces: list<string>, source_files: list<string>, checksum: string, error: null}
+@return array{valid: bool, source_count: int, definition_count: int, namespaces: list<string>, source_files: list<string>, missing_roots: list<string>, checksum: string, error: null}
 ```
 
 ## Nvl\Settings\Support\Definition

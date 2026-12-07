@@ -19,7 +19,8 @@ use Throwable;
  */
 final class SyncCommand extends Command implements Isolatable
 {
-    protected $signature = 'nvl:settings:sync {--dry-run} {--provider=} {--prune}';
+    protected $signature = 'nvl:settings:sync {--dry-run} {--provider=} {--prune}
+        {--force : Delete stored overrides even when discovery found no definitions}';
 
     protected $description = 'Sync settings definitions to the database';
 
@@ -31,6 +32,7 @@ final class SyncCommand extends Command implements Isolatable
         SettingWriter $writer,
     ): int {
         $dryRun = $this->option('dry-run') === true;
+        $force = $this->option('force') === true;
         $providerOption = $this->option('provider');
         $provider = is_string($providerOption) ? $providerOption : null;
         $configuredPrune = config('nvl-settings.sync.prune', SettingPruneStrategy::Orphan->value);
@@ -60,7 +62,7 @@ final class SyncCommand extends Command implements Isolatable
 
         if ($dryRun) {
             try {
-                $result = $writer->sync($provider, $prune, dryRun: true);
+                $result = $writer->sync($provider, $prune, dryRun: true, force: $force);
             } catch (Throwable $throwable) {
                 $this->error($throwable->getMessage());
 
@@ -83,7 +85,7 @@ final class SyncCommand extends Command implements Isolatable
         }
 
         try {
-            $result = $writer->sync($provider, $prune);
+            $result = $writer->sync($provider, $prune, force: $force);
         } catch (ValidationException $exception) {
             $this->error($this->firstValidationError($exception));
 

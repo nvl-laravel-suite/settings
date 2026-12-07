@@ -54,10 +54,9 @@ return [
 
     'overrides' => [
         'enabled' => env('NVL_SETTINGS_CONFIG_OVERRIDES', false),
-        'denied' => [
-            'app.key', 'app.debug', 'app.env', 'app.timezone',
-            'database.*', 'cache.*', 'nvl-settings.*',
-        ],
+        // Host patterns added to the built-in denials, which always apply:
+        // app.key, app.debug, app.env, app.timezone, database.*, cache.* and nvl-settings.*.
+        'denied' => [],
     ],
     'connection' => null,
     'tables' => ['settings' => SettingsTables::Settings],

@@ -19,7 +19,7 @@ final readonly class SettingsContextParticipant implements OwnershipContextParti
     /** Resolve this lifecycle's projection stack through the container. */
     public function __construct(private PlatformSettingsRuntime $runtime) {}
 
-    /** Capture and restore the exact preceding allowlisted configuration. */
+    /** Capture and restore the exact preceding mapped configuration. */
     public function enter(OwnershipSnapshot $next): Closure
     {
         try {

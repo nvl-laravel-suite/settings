@@ -41,6 +41,7 @@ final readonly class SettingsDoctor
     {
         return [
             ...$this->schemaChecks(),
+            $this->discoveryRootsCheck(),
             $this->definitionCheck(),
             $this->discoveryCacheCheck(),
         ];
@@ -324,6 +325,27 @@ final readonly class SettingsDoctor
         );
 
         return $checks;
+    }
+
+    /**
+     * Report configured discovery roots that match no directory. This is advisory so that an install
+     * without its default settings directory stays healthy under --strict; delete pruning refuses
+     * to remove stored overrides when discovery finds no definitions at all.
+     *
+     * @return Check
+     */
+    private function discoveryRootsCheck(): array
+    {
+        $missing = $this->definitions->missingRoots();
+
+        return $this->check(
+            key: 'definitions.roots',
+            severity: 'warning',
+            passed: true,
+            message: $missing === []
+                ? 'Every configured discovery root exists.'
+                : 'Configured discovery roots ['.implode(', ', $missing).'] match no directory and contribute no definitions.',
+        );
     }
 
     /**
