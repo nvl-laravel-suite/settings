@@ -5,6 +5,8 @@ All notable changes to `nvl/settings` are documented here.
 
 ## [Unreleased]
 
+## [7.4.1] - 2026-12-07
+
 ### Fixed
 
 - Delete pruning refuses to remove stored overrides when discovery finds no definitions at all, unless `nvl:settings:sync --force` (or `SettingWriter::sync(force: true)`) confirms it. A deploy without its settings directory can no longer prune every override.
@@ -17,6 +19,12 @@ All notable changes to `nvl/settings` are documented here.
 
 - `nvl-settings.overrides.denied` defaults to `[]` and only adds host patterns to the built-in denials.
 - Documented that definition sync reconciles only the partition it runs in, that writes after `nvl:settings:sync` need the reader's current revision, and that observer vetoes apply to sync prunes, not to quiet reconciliation.
+
+<!-- NVL GENERATED CHANGES START -->
+### Changed
+
+- Waves 1-3 correctness, security, curl reuse, and skill fixes across 15 packages
+<!-- NVL GENERATED CHANGES END -->
 
 ## [7.4.0] - 2026-11-17
 
