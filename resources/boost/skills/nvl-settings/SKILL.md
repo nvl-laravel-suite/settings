@@ -47,11 +47,8 @@ Equivalent writes and already-reset rows are no-ops.
 Pass an explicit `Authenticatable` or deliberately authorized `SystemActor` to management writes.
 Bind `SettingsAuthorization`, or configure the human Gate ability; default system access is denied.
 Eloquent actors are canonically reloaded; host policies own other provider freshness contracts.
-Reader/repository runtime access follows admitted ownership, not a management actor parameter.
-With optional native Ownership enabled, enter the intended owner/central scope and adopt registered storage.
-Unresolved owner state grants no access; an old tenant column or Tenancy bridge cannot grant authority.
 Set `nvl-settings.models.setting` before provider boot for a compatible concrete `Setting` subclass.
-Retain native UUID, casts, morph identity, revision hooks and ownership declaration.
+Retain native UUID, casts, morph identity and revision hooks.
 
 ## Transactions and operations
 
@@ -71,4 +68,4 @@ Use `nvl:settings:doctor --strict --format=json` for bounded diagnostics.
 Adoption plans are count/revision constrained; applying requires an explicit authorized background actor.
 Test types, null/omission, stale revisions, selected connections, owner admission and outer rollback.
 Test config restoration and actual cache isolation, not only controller validation.
-Keep optional Ownership absence bootable; no Data/TypeScript runtime or package routes are required.
+No Data/TypeScript runtime or package routes are required.

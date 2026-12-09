@@ -18,7 +18,6 @@ use Nvl\Settings\Enums\SettingType;
 use Nvl\Settings\Models\Setting;
 use Nvl\Settings\Support\DefinitionRepository;
 use Nvl\Support\Enums\SystemActor;
-use Nvl\Support\Ownership\Contracts\OwnershipBoundary;
 use RuntimeException;
 
 /**
@@ -39,7 +38,6 @@ final readonly class SettingsAdoptionMapping
         private DefinitionRepository $definitions,
         private SettingValueValidator $values,
         private SettingWriter $writer,
-        private OwnershipBoundary $boundary,
     ) {}
 
     /**
@@ -249,7 +247,7 @@ final readonly class SettingsAdoptionMapping
         foreach ($prepared as $targetKey => $row) {
             $record = $this->targetRecord($targetKey);
             if (! $record instanceof Setting) {
-                if ($row['source'] !== null && $this->boundary->query(SettingModelRegistry::query(), 'settings.values')->whereKey($row['source']['id'])->exists()) {
+                if ($row['source'] !== null && SettingModelRegistry::query()->whereKey($row['source']['id'])->exists()) {
                     $conflicts[] = "Settings adoption UUID [{$row['source']['id']}] is already assigned to another target setting.";
                 }
                 $created++;
@@ -292,13 +290,13 @@ final readonly class SettingsAdoptionMapping
     }
 
     /**
-     * Read the canonical row of one target setting inside the ownership boundary.
+     * Read the canonical row of one target setting.
      */
     public function targetRecord(string $key): ?Setting
     {
         $definition = $this->definitions->get($key);
 
-        return $this->boundary->query(SettingModelRegistry::query(), 'settings.values')->where([
+        return SettingModelRegistry::query()->where([
             'namespace' => $definition->namespace, 'scope' => $definition->scope, 'key' => $definition->key,
         ])->first();
     }

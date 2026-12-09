@@ -9,7 +9,6 @@ use Illuminate\Support\Facades\Event;
 use Nvl\Settings\Enums\SettingType;
 use Nvl\Settings\Events\SettingChanged;
 use Nvl\Settings\Models\Setting;
-use Nvl\Settings\Ownership\SettingsResourceRegistrar;
 use Nvl\Settings\Services\SettingCache;
 use Nvl\Settings\Services\SettingModelRegistry;
 use Nvl\Settings\Services\SettingReader;
@@ -17,8 +16,6 @@ use Nvl\Settings\Services\SettingWriter;
 use Nvl\Settings\Support\DefinitionRepository;
 use Nvl\Settings\Tests\Fixtures\ExtendedSetting;
 use Nvl\Support\OwnerRegistry;
-use Nvl\Support\Ownership\Exceptions\OwnershipConfigurationInvalid;
-use Nvl\Support\Ownership\Services\OwnershipResourceRegistry;
 
 class SettingsModelQueueProbe
 {
@@ -53,9 +50,7 @@ it('uses the configured setting in native writes cached reads factories restorat
         ->and($record->displayKey())->toBe('CATALOG.LABEL')
         ->and($created['value'])->toBe('Custom')
         ->and(app(SettingReader::class)->get('catalog.label')['revision'])->toBe(1)
-        ->and(Relation::getMorphedModel(Setting::class))->toBe(ExtendedSetting::class)
-        ->and(app(OwnershipResourceRegistry::class)->get('settings.values')->model)->toBe(ExtendedSetting::class)
-        ->and(app(OwnershipResourceRegistry::class)->get('settings.values')->ownership->strategy)->toBe('unscoped');
+        ->and(Relation::getMorphedModel(Setting::class))->toBe(ExtendedSetting::class);
 
     $record->metadata = ['consumer' => true];
     $record->save();
@@ -66,12 +61,6 @@ it('uses the configured setting in native writes cached reads factories restorat
         ->and($restored->setting->getConnection()->getName())->toBe('settings-root')
         ->and($restored->setting->metadata)->toBe(['consumer' => true])
         ->and(Setting::factory()->create())->toBeInstanceOf(ExtendedSetting::class);
-
-    $owned = new OwnershipResourceRegistry;
-    app(SettingsResourceRegistrar::class)->register($owned, true);
-    $owned->freeze();
-    expect($owned->get('settings.values')->model)->toBe(ExtendedSetting::class)
-        ->and($owned->get('settings.values')->ownership->strategy)->toBe('captured');
 
     config()->set('nvl-settings.models.setting', Setting::class);
     expect(SettingModelRegistry::modelClass())->toBe(ExtendedSetting::class);
@@ -104,12 +93,12 @@ it('rejects incompatible setting hooks and required casts before persistence', f
     $map = Relation::morphMap();
     try {
         Relation::morphMap([], false);
-        expect(fn () => $registry->settingClass())->toThrow(OwnershipConfigurationInvalid::class, $reason);
+        expect(fn () => $registry->settingClass())->toThrow(InvalidArgumentException::class, $reason);
     } finally {
         Relation::morphMap($map, false);
     }
     expect(SettingModelRegistry::query()->count())->toBe(0);
 })->with([
-    [SettingsMissingRevisionHook::class, 'native revision and resource classification hooks'],
+    [SettingsMissingRevisionHook::class, 'native revision hooks'],
     [SettingsMissingCast::class, 'required package casts'],
 ]);

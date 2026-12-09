@@ -13,10 +13,9 @@ use Nvl\Settings\Models\Setting;
 use Nvl\Settings\Support\Definition;
 use Nvl\Settings\Support\DefinitionRepository;
 use Nvl\Settings\Support\SettingRecord;
-use Nvl\Support\Ownership\Contracts\OwnershipBoundary;
 
 /**
- * Resolves defined settings and bounded management pages inside the admitted ownership scope.
+ * Resolves defined settings and bounded management pages.
  *
  * @api
  *
@@ -27,7 +26,6 @@ final readonly class SettingReader
 {
     public function __construct(
         private DefinitionRepository $definitions,
-        private OwnershipBoundary $boundary,
     ) {}
 
     /** @return Resolved Effective value, source and revision metadata. */
@@ -154,7 +152,7 @@ final readonly class SettingReader
             return [];
         }
 
-        return $this->boundary->query(SettingModelRegistry::query(), 'settings.values')
+        return SettingModelRegistry::query()
             ->where(function (Builder $query) use ($definitions): void {
                 foreach ($definitions as $definition) {
                     $query->orWhere(static function (Builder $identity) use ($definition): void {
@@ -169,7 +167,7 @@ final readonly class SettingReader
     /** @return Builder<Setting> */
     private function identityQuery(Definition $definition): Builder
     {
-        return $this->boundary->query(SettingModelRegistry::query(), 'settings.values')->where([
+        return SettingModelRegistry::query()->where([
             'namespace' => $definition->namespace,
             'scope' => $definition->scope,
             'key' => $definition->key,

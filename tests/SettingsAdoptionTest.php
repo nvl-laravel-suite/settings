@@ -28,7 +28,7 @@ use Nvl\Settings\Services\SettingsAdopter;
 use Nvl\Settings\Services\SettingsDoctor;
 use Nvl\Settings\Support\DefinitionRepository;
 use Nvl\Settings\Tests\Fixtures\InteractsWithSettings;
-use Nvl\Settings\Tests\Fixtures\OwnershipActor;
+use Nvl\Settings\Tests\Fixtures\SettingsActor;
 use Nvl\Settings\Tests\SettingsCacheTestCase;
 use Nvl\Support\Adoption\AdoptionCoordinator;
 use Nvl\Support\Adoption\AdoptionProgress;
@@ -599,8 +599,8 @@ it('authorizes the current persisted nvl:adopt actor in every phase', function (
         $table->boolean('may_manage');
     });
     config()->set('nvl-settings.management.authorization_ability', 'manage-settings');
-    Gate::define('manage-settings', static fn (OwnershipActor $principal): bool => (bool) $principal->getAttribute('may_manage'));
-    $actor = OwnershipActor::query()->create(['may_manage' => true]);
+    Gate::define('manage-settings', static fn (SettingsActor $principal): bool => (bool) $principal->getAttribute('may_manage'));
+    $actor = SettingsActor::query()->create(['may_manage' => true]);
     $manifest = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
     $coordinator = static fn (): AdoptionCoordinator => new AdoptionCoordinator(app(AdoptionRegistry::class)->make('settings', $actor, $manifest));
     $phases = ['plan', 'apply', 'verify', 'activate'];
@@ -616,9 +616,9 @@ it('authorizes the current persisted nvl:adopt actor in every phase', function (
         $runs = DB::table(AdoptionStore::Runs)->get()->all();
         $settings = Setting::query()->orderBy('key')->get(['key', 'revision'])->toArray();
         match ($identity) {
-            'modified' => [OwnershipActor::query()->whereKey($actor->getKey())->update(['may_manage' => false]), $actor->setAttribute('may_manage', true)],
-            'revoked' => OwnershipActor::query()->whereKey($actor->getKey())->update(['may_manage' => false]),
-            'deleted' => OwnershipActor::query()->whereKey($actor->getKey())->delete(),
+            'modified' => [SettingsActor::query()->whereKey($actor->getKey())->update(['may_manage' => false]), $actor->setAttribute('may_manage', true)],
+            'revoked' => SettingsActor::query()->whereKey($actor->getKey())->update(['may_manage' => false]),
+            'deleted' => SettingsActor::query()->whereKey($actor->getKey())->delete(),
             'substituted' => $actor->setTable('substituted_actors'),
         };
 

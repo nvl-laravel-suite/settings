@@ -11,8 +11,6 @@ use Illuminate\Support\Str;
 use Nvl\Settings\Models\Setting;
 use Nvl\Settings\Support\Definition;
 use Nvl\Settings\Support\DefinitionRepository;
-use Nvl\Support\Ownership\Contracts\OwnershipBoundary;
-use Nvl\Support\Ownership\Exceptions\OwnershipViolation;
 use UnexpectedValueException;
 
 /**
@@ -34,7 +32,6 @@ final class SettingCache
         private readonly Factory $cache,
         private readonly DatabaseManager $database,
         private readonly DefinitionRepository $definitions,
-        private readonly OwnershipBoundary $boundary,
     ) {}
 
     /**
@@ -56,7 +53,7 @@ final class SettingCache
     {
         $definition = $this->definitions->get($key);
         if (! $this->usesCache()) {
-            return $this->boundary->query(SettingModelRegistry::query(), 'settings.values')
+            return SettingModelRegistry::query()
                 ->where('namespace', $definition->namespace)
                 ->where('scope', $definition->scope)
                 ->where('key', $definition->key)
@@ -141,9 +138,6 @@ final class SettingCache
         $setting = SettingModelRegistry::newInstance();
         $setting->setRawAttributes($attributes, true);
         $setting->exists = true;
-        if ($setting->getRawOriginal('owner_scope_key') !== null) {
-            $this->boundary->assertRecord($setting, 'settings.values');
-        }
 
         return $setting;
     }
@@ -156,33 +150,16 @@ final class SettingCache
         $this->flushIdentity($this->identity());
     }
 
-    /** Return the immutable identity for the current admitted partition. */
+    /** Return the immutable identity for the current storage partition. */
     public function identity(): SettingCacheIdentity
     {
-        $model = SettingModelRegistry::newInstance();
-        $attributes = $this->boundary->attributes('settings.values');
-        $ownership = isset($attributes['owner_scope_key'])
-            ? $this->boundary->key('settings.values', 'records')
-            : 'disabled';
-
-        return $this->makeIdentity($model, $ownership, $this->definitionHash());
+        return $this->makeIdentity(SettingModelRegistry::newInstance(), $this->definitionHash());
     }
 
     /** Derive a stable identity directly from a persisted row. */
     public function identityFor(Setting $setting): SettingCacheIdentity
     {
-        $scope = $setting->getRawOriginal('owner_scope_key');
-        if ($scope !== null) {
-            if ($scope !== ($this->boundary->attributes('settings.values')['owner_scope_key'] ?? null)) {
-                throw new OwnershipViolation('Cache invalidation must capture the persisted record partition.');
-            }
-        }
-
-        return $this->makeIdentity(
-            $setting,
-            $scope !== null ? $this->boundary->key('settings.values', 'records') : 'disabled',
-            $this->definitionHash(),
-        );
+        return $this->makeIdentity($setting, $this->definitionHash());
     }
 
     /** Forget one previously captured cache identity. */
@@ -215,7 +192,7 @@ final class SettingCache
      */
     private function fetch(): Collection
     {
-        return $this->boundary->query(SettingModelRegistry::query(), 'settings.values')->get();
+        return SettingModelRegistry::query()->get();
     }
 
     /**
@@ -225,7 +202,7 @@ final class SettingCache
      */
     private function fetchPayload(?Definition $definition = null): array
     {
-        $query = $this->boundary->query(SettingModelRegistry::query(), 'settings.values');
+        $query = SettingModelRegistry::query();
         if ($definition !== null) {
             $query->where('namespace', $definition->namespace)
                 ->where('scope', $definition->scope)
@@ -269,7 +246,6 @@ final class SettingCache
             'created_at',
             'updated_at',
         ];
-        $required = [...$required, ...array_keys($this->boundary->attributes('settings.values'))];
 
         foreach ($payload as $attributes) {
             if (! is_array($attributes)
@@ -371,7 +347,7 @@ final class SettingCache
      *
      * @param  string  $definitionHash  Fingerprint of the current immutable definition set.
      */
-    private function makeIdentity(Setting $setting, string $ownership, string $definitionHash): SettingCacheIdentity
+    private function makeIdentity(Setting $setting, string $definitionHash): SettingCacheIdentity
     {
         $connection = $setting->getConnection();
 
@@ -388,7 +364,6 @@ final class SettingCache
                 $connection->getConfig('search_path'),
                 $connection->getConfig('schema'),
                 $connection->getTablePrefix().$setting->getTable(),
-                $ownership,
                 $definitionHash,
             ], JSON_THROW_ON_ERROR)),
         ]));

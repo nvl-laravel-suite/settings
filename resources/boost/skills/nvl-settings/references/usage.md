@@ -78,11 +78,11 @@ The service owns a transaction on the model's actual connection, locks the canon
 
 Cache identity includes the configured model/source/table, owner and definition hashes. A transaction on the Settings source reads its own writes without borrowing shared cache state. Keep these dimensions when substituting host cache infrastructure; a global cache key alone cannot isolate owners or alternate model connections.
 
-## Model substitution, ownership and platform overrides
+## Model substitution and platform overrides
 
-Set `nvl-settings.models.setting` to a concrete subclass of `Nvl\Settings\Models\Setting` before providers boot. The registry freezes that choice and preserves UUID identity, casts, native morph, ownership declaration and revision hooks. Provision any compatible alternate table/connection and extra columns in the host; service mutation allowlists do not expand automatically.
+Set `nvl-settings.models.setting` to a concrete subclass of `Nvl\Settings\Models\Setting` before providers boot. The registry freezes that choice and preserves UUID identity, casts, native morph and revision hooks. Provision any compatible alternate table/connection and extra columns in the host; service mutation allowlists do not expand automatically.
 
-Without native Ownership, settings operate in global unowned scope. With it enabled, adopt/register `settings.values` and enter an admitted owner/central scope; unresolved context denies value access. The package does not translate an old tenant column into authority. Owner-varying definitions need `tenant_override: true`; central config mappings must not vary by owner.
+Settings operate in global scope; central config mappings apply at the platform level.
 
 Config projection is opt-in through `nvl-settings.overrides.enabled`. A source-controlled definition's `overrides` names the explicit Laravel config key it projects; there is no separate allowlist. The built-in denials (`app.key`, `app.debug`, `app.env`, `app.timezone`, `database.*`, `cache.*`, `nvl-settings.*`) always apply, and `nvl-settings.overrides.denied` only adds host patterns. A target containing a denied key, such as `app`, is denied too. Use the complete lifecycle boundary:
 

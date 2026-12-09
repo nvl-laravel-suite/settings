@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -13,10 +12,6 @@ use Nvl\Settings\Models\Setting;
 use Nvl\Settings\Services\PlatformSettingsBootstrap;
 use Nvl\Settings\Services\PlatformSettingsRuntime;
 use Nvl\Settings\Tests\PlatformSettingsBootTestCase;
-use Nvl\Support\Ownership\Contracts\OwnershipContext;
-use Nvl\Support\Ownership\Enums\OwnershipContextMode;
-use Nvl\Support\Ownership\Exceptions\OwnershipConfigurationInvalid;
-use Nvl\Support\Ownership\Exceptions\OwnershipViolation;
 
 uses(PlatformSettingsBootTestCase::class);
 
@@ -49,8 +44,7 @@ test('enabled provider boot defers persisted overrides until runtime and restore
     $this->enableBootstrap = true;
     $this->refreshApplication();
 
-    expect(config('app.name'))->toBe('Original platform')
-        ->and(app(OwnershipContext::class)->snapshot()->mode)->toBe(OwnershipContextMode::Disabled);
+    expect(config('app.name'))->toBe('Original platform');
     Route::get('/runtime-name', static fn (): array => app(PlatformSettingsRuntime::class)->run(static fn (): array => ['name' => config('app.name')]));
     $this->getJson('/runtime-name')->assertOk()->assertJson(['name' => 'Persisted platform']);
     expect(config('app.name'))->toBe('Original platform');
@@ -75,25 +69,6 @@ test('enabled provider boot leaves configuration unchanged when the platform sto
     expect(app(PlatformSettingsRuntime::class)->run(static fn (): string => config('app.name')))->toBe('Original platform');
 });
 
-test('enabled runtime rejects a partial settings ownership schema after a safe provider boot', function (string $column): void {
-    Schema::table((new Setting)->getTable(), function (Blueprint $table) use ($column): void {
-        $table->string($column)->nullable();
-    });
-    $this->enableBootstrap = true;
-
-    try {
-        $this->refreshApplication();
-        expect(fn () => app(PlatformSettingsRuntime::class)->run(static fn (): null => null))
-            ->toThrow(OwnershipConfigurationInvalid::class);
-    } finally {
-        $this->enableBootstrap = false;
-        $this->refreshApplication();
-    }
-})->with([
-    'ownership scope only' => 'owner_scope_key',
-    'owner reference only' => 'owner_reference',
-]);
-
 test('enabled provider boot succeeds without storage and runtime propagates the connection failure', function (): void {
     $availableDatabasePath = $this->databasePath;
     $this->enableBootstrap = true;
@@ -115,7 +90,7 @@ test('enabled provider boot succeeds without storage and runtime propagates the 
 
 test('platform settings bootstrap rejects direct calls after application boot', function (): void {
     expect(fn () => app(PlatformSettingsBootstrap::class)->apply())
-        ->toThrow(OwnershipViolation::class, 'Platform configuration bootstrap has ended.');
+        ->toThrow(LogicException::class, 'Platform configuration bootstrap has ended.');
 });
 
 test('enabled runtime restores configuration between jobs and after nested or failed sync dispatch', function (): void {

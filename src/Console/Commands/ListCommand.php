@@ -9,7 +9,6 @@ use Illuminate\Support\Str;
 use Nvl\Settings\Models\Setting;
 use Nvl\Settings\Services\SettingModelRegistry;
 use Nvl\Settings\Support\DefinitionRepository;
-use Nvl\Support\Ownership\Contracts\OwnershipBoundary;
 use Stringable;
 
 /**
@@ -24,7 +23,7 @@ final class ListCommand extends Command
     /**
      * Render the filtered setting definitions.
      */
-    public function handle(DefinitionRepository $repository, OwnershipBoundary $boundary): int
+    public function handle(DefinitionRepository $repository): int
     {
         $namespaceOption = $this->option('namespace');
         $namespaceFilter = is_string($namespaceOption) ? $namespaceOption : null;
@@ -37,7 +36,7 @@ final class ListCommand extends Command
             );
         }
 
-        $records = $boundary->query(SettingModelRegistry::query(), 'settings.values')
+        $records = SettingModelRegistry::query()
             ->get()
             ->keyBy(static fn (Setting $setting): string => $setting->fullKey());
 

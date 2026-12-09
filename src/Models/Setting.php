@@ -14,15 +14,11 @@ use Nvl\Settings\Database\Factories\SettingFactory;
 use Nvl\Settings\Definitions\Tables\SettingsTables;
 use Nvl\Settings\Enums\SettingType;
 use Nvl\Support\Config\PackageStorage;
-use Nvl\Support\Ownership\Contracts\Ownable;
-use Nvl\Support\Ownership\Traits\HasOwnership;
 
 /**
  * Persisted setting definition fallback and optional custom value.
  *
  * @property string $id
- * @property string|null $owner_scope_key
- * @property string|null $owner_reference
  * @property string $namespace
  * @property string $scope
  * @property string $key
@@ -42,12 +38,11 @@ use Nvl\Support\Ownership\Traits\HasOwnership;
  *
  * @api
  */
-class Setting extends Model implements Ownable
+class Setting extends Model
 {
     /** @use HasFactory<SettingFactory> */
     use HasFactory;
 
-    use HasOwnership;
     use HasUuids;
 
     /**

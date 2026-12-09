@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nvl\Settings\Services;
 
+use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -11,8 +12,6 @@ use InvalidArgumentException;
 use Nvl\Settings\Enums\SettingType;
 use Nvl\Settings\Support\DefinitionRepository;
 use Nvl\Settings\Support\SettingKey;
-use Nvl\Support\Ownership\Exceptions\OwnershipSchemaNotReady;
-use Nvl\Support\Ownership\Services\OwnershipConstraintInspector;
 use Throwable;
 
 /**
@@ -29,7 +28,6 @@ final readonly class SettingsDoctor
      */
     public function __construct(
         private DefinitionRepository $definitions,
-        private OwnershipConstraintInspector $constraints,
     ) {}
 
     /**
@@ -83,10 +81,6 @@ final readonly class SettingsDoctor
             'has_override', 'definition_hash', 'revision', 'metadata', 'valid_from',
             'valid_until', 'synced_at', 'orphaned_at', 'created_at', 'updated_at',
         ];
-        $owned = config('nvl-ownership.enabled') === true;
-        if ($owned) {
-            $required = [...$required, 'owner_scope_key', 'owner_reference'];
-        }
         $missing = array_values(array_filter(
             $required,
             static fn (string $column): bool => ! $schema->hasColumn($table, $column),
@@ -127,15 +121,8 @@ final readonly class SettingsDoctor
             passed: in_array($idType, ['uuid', 'guid', 'char', 'varchar', 'string'], true),
             message: "Settings identifier column uses [{$idType}].",
         );
-        $identityColumns = $owned
-            ? ['owner_scope_key', 'namespace', 'scope', 'key']
-            : ['namespace', 'scope', 'key'];
-        try {
-            $this->constraints->assertUniqueIndexes($schema->getConnection(), $table, [$identityColumns]);
-            $identityUnique = true;
-        } catch (OwnershipSchemaNotReady) {
-            $identityUnique = false;
-        }
+        $identityColumns = ['namespace', 'scope', 'key'];
+        $identityUnique = $this->hasCompleteUniqueIndex($schema->getConnection(), $table, $identityColumns);
         $checks[] = $this->check(
             key: 'schema.index.identity',
             severity: 'error',
@@ -221,15 +208,6 @@ final readonly class SettingsDoctor
                 ),
             )
             ->exists();
-        if ($owned) {
-            foreach ((clone $query)->select(['owner_scope_key', 'owner_reference'])->cursor() as $ownership) {
-                if (! is_string($ownership->owner_scope_key) || $ownership->owner_scope_key === ''
-                    || (($ownership->owner_scope_key === 'central') !== ($ownership->owner_reference === null))) {
-                    $invalidRowsExist = true;
-                    break;
-                }
-            }
-        }
         $checks[] = $this->check(
             key: 'schema.row-integrity',
             severity: 'error',
@@ -416,6 +394,33 @@ final readonly class SettingsDoctor
                     ? "Definition cache [{$path}] is readable and current."
                     : 'Definition cache is not built; discovery will scan configured roots.'),
         );
+    }
+
+    /**
+     * Verify that a complete, non-partial unique index covers the given columns.
+     *
+     * @param  non-empty-list<string>  $columns
+     */
+    private function hasCompleteUniqueIndex(Connection $connection, string $table, array $columns): bool
+    {
+        $schema = $connection->getSchemaBuilder();
+        foreach ($schema->getIndexes($table) as $index) {
+            if (! $index['unique'] || $index['columns'] !== $columns) {
+                continue;
+            }
+            [$namespace, $logicalTable] = $schema->parseSchemaAndTable($table, true);
+            $physical = $connection->getTablePrefix().$logicalTable;
+            $complete = match ($connection->getDriverName()) {
+                'sqlite' => $connection->selectOne('SELECT name FROM pragma_index_list(?, ?) WHERE name = ? AND partial = 0 AND "unique" = 1', [$physical, $namespace ?? 'main', $index['name']], false) !== null,
+                'pgsql' => $connection->selectOne('SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indrelid = to_regclass(?) AND c.relname = ? AND i.indisvalid AND i.indisready AND i.indpred IS NULL AND i.indexprs IS NULL', [$connection->getQueryGrammar()->wrapTable($table), $index['name']], false) !== null,
+                default => true,
+            };
+            if ($complete) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @return Check */

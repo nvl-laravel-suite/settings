@@ -7,7 +7,6 @@ namespace Nvl\Settings\Services;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use DateTimeInterface;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
@@ -33,9 +32,6 @@ use Nvl\Settings\Support\SettingAuditContext;
 use Nvl\Settings\Support\SettingRecord;
 use Nvl\Support\Enums\SystemActor;
 use Nvl\Support\Events\DomainEventDispatcher;
-use Nvl\Support\Ownership\Contracts\OwnershipBoundary;
-use Nvl\Support\Ownership\Contracts\OwnershipContext;
-use Nvl\Support\Ownership\ValueObjects\OwnershipJobEnvelope;
 
 /**
  * Owns authorized setting mutations and definition reconciliation.
@@ -56,12 +52,10 @@ final readonly class SettingWriter
         private DatabaseManager $database,
         private SettingValueValidator $values,
         private SettingCache $cache,
-        private OwnershipBoundary $boundary,
         private SettingCreator $creator,
         private DefinitionRepository $definitions,
         private SettingsAuthorization $authorization,
         private SettingsAuditContextProvider $auditContext,
-        private OwnershipContext $ownershipContext,
         private DomainEventDispatcher $domainEvents,
         private SettingsActorResolver $actors,
     ) {}
@@ -111,7 +105,6 @@ final readonly class SettingWriter
             throw new InvalidArgumentException('Expected revision must be nonnegative.');
         }
         $definition = $this->definitions->get($key);
-        $this->assertOverrideAllowed($definition);
         $this->values->validate($definition, $value);
         $providedFrom = array_key_exists('valid_from', $options)
             ? $this->parseValidity('valid_from', $options['valid_from']) : null;
@@ -159,7 +152,6 @@ final readonly class SettingWriter
                 $now = now();
                 $inserted = $this->creator->insert([
                     'id' => $source['id'] ?? (string) Str::uuid(),
-                    ...$this->boundary->attributes('settings.values'),
                     'namespace' => $definition->namespace,
                     'scope' => $definition->scope,
                     'key' => $definition->key,
@@ -277,7 +269,7 @@ final readonly class SettingWriter
 
     /**
      * Reconcile source definitions as an explicit deployment operation, preserving valid overrides by default.
-     * No arbitrary value, actor, or ownership input is accepted by this infrastructure operation.
+     * No arbitrary value or actor input is accepted by this infrastructure operation.
      * Delete pruning refuses to remove stored overrides when discovery found no definitions at all,
      * unless $force confirms that the empty definition set is intended.
      *
@@ -365,7 +357,6 @@ final readonly class SettingWriter
                 if (! $setting instanceof Setting) {
                     $this->creator->insert([
                         'id' => (string) Str::uuid(),
-                        ...$this->boundary->attributes('settings.values'),
                         'namespace' => $definition->namespace,
                         'scope' => $definition->scope,
                         'key' => $definition->key,
@@ -553,14 +544,6 @@ final readonly class SettingWriter
             .'Check nvl-settings.discovery.paths, or force the prune if every definition was removed intentionally.';
     }
 
-    private function assertOverrideAllowed(Definition $definition): void
-    {
-        $ownership = $this->boundary->attributes('settings.values');
-        if (($ownership['owner_scope_key'] ?? 'central') !== 'central' && ! $definition->tenantOverride) {
-            throw new AuthorizationException('This setting does not permit owner overrides.');
-        }
-    }
-
     private function parseValidity(string $attribute, DateTimeInterface|string|null $value): ?CarbonImmutable
     {
         if ($value === null) {
@@ -595,7 +578,6 @@ final readonly class SettingWriter
             $setting->revision,
             $operation,
             SettingAuditContext::fromActor($actor, $this->auditContext->metadata()),
-            OwnershipJobEnvelope::capture($this->ownershipContext),
         ), $connection);
     }
 
@@ -606,7 +588,7 @@ final readonly class SettingWriter
      */
     private function existingQuery(?string $provider): Builder
     {
-        return $this->boundary->query(SettingModelRegistry::query(), 'settings.values')->when(
+        return SettingModelRegistry::query()->when(
             $provider !== null,
             static fn (Builder $query): Builder => $query->where('namespace', $provider),
         );
@@ -619,7 +601,7 @@ final readonly class SettingWriter
      */
     private function identityQuery(Definition $definition): Builder
     {
-        return $this->boundary->query(SettingModelRegistry::query(), 'settings.values')->where([
+        return SettingModelRegistry::query()->where([
             'namespace' => $definition->namespace,
             'scope' => $definition->scope,
             'key' => $definition->key,
@@ -629,7 +611,7 @@ final readonly class SettingWriter
     private function assertUnambiguousIdentity(Definition $definition, string $key): void
     {
         $parts = $definition->scope === '' ? explode('.', $definition->key, 2) : ['', $definition->scope.'.'.$definition->key];
-        if (count($parts) === 2 && $this->boundary->query(SettingModelRegistry::query(), 'settings.values')->where([
+        if (count($parts) === 2 && SettingModelRegistry::query()->where([
             'namespace' => $definition->namespace, 'scope' => $parts[0], 'key' => $parts[1],
         ])->exists()) {
             throw new DuplicateSettingException("Setting [{$key}] conflicts with a stored setting under a different scope.");

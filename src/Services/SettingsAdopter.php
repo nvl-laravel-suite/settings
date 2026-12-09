@@ -8,7 +8,6 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use InvalidArgumentException;
 use Nvl\Settings\Support\DefinitionRepository;
 use Nvl\Support\Enums\SystemActor;
-use Nvl\Support\Ownership\Contracts\OwnershipBoundary;
 
 /**
  * Plans and applies a reconciled import from one staged legacy settings table.
@@ -31,9 +30,8 @@ final readonly class SettingsAdopter
         DefinitionRepository $definitions,
         SettingValueValidator $values,
         SettingWriter $writer,
-        OwnershipBoundary $boundary,
     ) {
-        $this->mapping = new SettingsAdoptionMapping($manifests, $definitions, $values, $writer, $boundary);
+        $this->mapping = new SettingsAdoptionMapping($manifests, $definitions, $values, $writer);
     }
 
     /**

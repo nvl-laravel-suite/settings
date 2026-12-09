@@ -22,8 +22,8 @@ use Nvl\Settings\Services\SettingReader;
 use Nvl\Settings\Services\SettingWriter;
 use Nvl\Settings\Support\DefinitionRepository;
 use Nvl\Settings\Tests\Fixtures\InteractsWithSettings;
-use Nvl\Settings\Tests\Fixtures\OwnershipActor;
 use Nvl\Settings\Tests\Fixtures\ReplicatedActor;
+use Nvl\Settings\Tests\Fixtures\SettingsActor;
 use Nvl\Support\Enums\SystemActor;
 
 uses(InteractsWithSettings::class);
@@ -35,17 +35,17 @@ it('authorizes Eloquent actors using canonical persisted attributes', function (
         $table->id();
         $table->boolean('may_manage');
     });
-    $actor = OwnershipActor::query()->create(['may_manage' => $identity !== 'modified']);
+    $actor = SettingsActor::query()->create(['may_manage' => $identity !== 'modified']);
     if ($identity === 'deleted') {
-        OwnershipActor::query()->whereKey($actor->getKey())->delete();
+        SettingsActor::query()->whereKey($actor->getKey())->delete();
     } elseif ($identity === 'revoked') {
-        OwnershipActor::query()->whereKey($actor->getKey())->update(['may_manage' => false]);
+        SettingsActor::query()->whereKey($actor->getKey())->update(['may_manage' => false]);
     } elseif ($identity === 'table') {
         $actor->setTable('substituted_actors');
     } else {
         $actor->setAttribute('may_manage', true);
     }
-    Gate::define('manage-settings', static fn (OwnershipActor $principal): bool => (bool) $principal->getAttribute('may_manage'));
+    Gate::define('manage-settings', static fn (SettingsActor $principal): bool => (bool) $principal->getAttribute('may_manage'));
     Event::fake([SettingChanged::class]);
     $writer = app(SettingWriter::class);
     expect(fn () => $operation === 'set'

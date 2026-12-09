@@ -7,49 +7,76 @@ namespace Nvl\Settings\Services;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Database\Eloquent\Builder;
+use InvalidArgumentException;
 use Nvl\Settings\Models\Setting;
-use Nvl\Support\Models\ConfiguredModelRegistration;
+use Nvl\Support\Models\ConfiguredModelResolver;
 use Nvl\Support\OwnerRegistry;
-use Nvl\Support\Ownership\Exceptions\OwnershipConfigurationInvalid;
 use ReflectionMethod;
 
-/** Resolves the configured Setting while preserving native revision and ownership persistence.
+/** Resolves the configured Setting while preserving native revision and persistence hooks.
  * @api
  */
 final class SettingModelRegistry
 {
-    /** @var ConfiguredModelRegistration<Setting> */
-    private readonly ConfiguredModelRegistration $registration;
+    /** @var class-string<Setting>|null */
+    private ?string $definition = null;
 
-    public function __construct(Repository $configuration, OwnerRegistry $identities)
-    {
-        $this->registration = new ConfiguredModelRegistration(
-            $configuration, $identities, 'nvl-settings.models.setting', Setting::class, 'settings.values',
-            static function (string $class): void {
-                foreach (['booted', 'ownershipDefinition'] as $method) {
-                    if ((new ReflectionMethod($class, $method))->getDeclaringClass()->getName()
-                        !== (new ReflectionMethod(Setting::class, $method))->getDeclaringClass()->getName()) {
-                        throw new OwnershipConfigurationInvalid('Configured Settings models must retain native revision and resource classification hooks.');
-                    }
-                }
-            },
-        );
-    }
+    private bool $validated = false;
 
-    /** Freeze the root before resource compilation.
+    public function __construct(
+        private readonly Repository $configuration,
+        private readonly OwnerRegistry $identities,
+    ) {}
+
+    /** Freeze the root before package queries run.
      * @internal
      *
      * @return class-string<Setting>
      */
     public function prepare(): string
     {
-        return $this->registration->prepare();
+        if ($this->definition !== null) {
+            return $this->definition;
+        }
+        $configured = $this->configuration->get('nvl-settings.models.setting', Setting::class);
+        if (! is_string($configured)) {
+            throw new InvalidArgumentException('Setting model configuration must name a concrete Setting subclass.');
+        }
+        $class = (new ConfiguredModelResolver)->resolve($configured, Setting::class);
+        if ((new ReflectionMethod($class, 'booted'))->getDeclaringClass()->getName()
+            !== (new ReflectionMethod(Setting::class, 'booted'))->getDeclaringClass()->getName()) {
+            throw new InvalidArgumentException('Configured Settings models must retain native revision hooks.');
+        }
+        $this->identities->registerReplacement('settings.values', Setting::class, $class);
+
+        return $this->definition = $class;
     }
 
     /** @return class-string<Setting> */
     public function settingClass(): string
     {
-        return $this->registration->modelClass();
+        $class = $this->prepare();
+        if (! $this->validated) {
+            $model = new $class;
+            $base = new Setting;
+            foreach ($base->getCasts() as $attribute => $cast) {
+                if (($model->getCasts()[$attribute] ?? null) !== $cast) {
+                    throw new InvalidArgumentException('Configured models must retain required package casts.');
+                }
+            }
+            foreach (['save', 'delete', 'increment', 'decrement', 'incrementQuietly', 'decrementQuietly', 'incrementOrDecrement', 'incrementEach', 'decrementEach', 'incrementEachQuietly', 'decrementEachQuietly', 'incrementOrDecrementEach', 'newQueryForRestoration', 'newQuery', 'newModelQuery', 'registerGlobalScopes', 'newEloquentBuilder', 'newInstance', 'newFromBuilder', 'getConnection'] as $method) {
+                if ((new ReflectionMethod($model, $method))->getDeclaringClass()->getName()
+                    !== (new ReflectionMethod($base, $method))->getDeclaringClass()->getName()) {
+                    throw new InvalidArgumentException('Configured models must retain canonical query and persistence hooks.');
+                }
+            }
+            if ($model->getKeyName() !== $base->getKeyName() || $model->getKeyType() !== 'string' || $model->getIncrementing()) {
+                throw new InvalidArgumentException('Configured models must retain native UUID identity.');
+            }
+            $this->validated = true;
+        }
+
+        return $class;
     }
 
     /** @internal

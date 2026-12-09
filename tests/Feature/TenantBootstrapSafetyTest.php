@@ -2,73 +2,14 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Nvl\Settings\Enums\SettingType;
 use Nvl\Settings\Services\ConfigOverrideApplier;
 use Nvl\Settings\Services\PlatformSettingsReader;
 use Nvl\Settings\Tests\Fixtures\InteractsWithSettings;
-use Nvl\Support\Ownership\Contracts\OwnershipContext;
-use Nvl\Support\Ownership\Enums\OwnershipContextMode;
-use Nvl\Support\Ownership\Exceptions\OwnershipViolation;
-use Nvl\Support\Ownership\ValueObjects\OwnerReference;
-use Nvl\Support\Ownership\ValueObjects\OwnershipSnapshot;
 
 uses(InteractsWithSettings::class);
 
-function settingsContextFor(OwnershipContextMode $mode): OwnershipContext
-{
-    return new class($mode) implements OwnershipContext
-    {
-        public function __construct(private OwnershipContextMode $mode) {}
-
-        public function snapshot(): OwnershipSnapshot
-        {
-            if ($this->mode === OwnershipContextMode::Owner) {
-                $owner = new OwnerReference('company', 'companies', 'int', '7');
-
-                return new OwnershipSnapshot($this->mode, $owner, ['kind' => 'actor', 'type' => 'users', 'id' => '1']);
-            }
-
-            return new OwnershipSnapshot($this->mode);
-        }
-
-        public function requireOwner(): OwnerReference
-        {
-            return $this->snapshot()->owner ?? throw new OwnershipViolation('No owner is admitted.');
-        }
-    };
-}
-
-test('owner runtime cannot apply process configuration overrides', function (): void {
-    app()->instance(OwnershipContext::class, settingsContextFor(OwnershipContextMode::Owner));
-    config()->set('nvl-settings.overrides.enabled', true);
-    $before = config()->all();
-
-    expect(fn () => app(ConfigOverrideApplier::class)->apply())->toThrow(OwnershipViolation::class);
-    expect(config()->all())->toBe($before);
-});
-
-test('owner runtime remains denied when configuration overrides are switched off', function (): void {
-    app()->instance(OwnershipContext::class, settingsContextFor(OwnershipContextMode::Owner));
-    config()->set('nvl-settings.overrides.enabled', false);
-
-    expect(fn () => app(ConfigOverrideApplier::class)->apply())->toThrow(OwnershipViolation::class);
-});
-
-test('unresolved runtime rejects configuration overrides before settings storage is read', function (): void {
-    app()->instance(OwnershipContext::class, settingsContextFor(OwnershipContextMode::Unresolved));
-    config()->set('nvl-settings.overrides.enabled', true);
-    $before = config()->all();
-    DB::flushQueryLog();
-    DB::enableQueryLog();
-
-    expect(fn () => app(ConfigOverrideApplier::class)->apply())->toThrow(OwnershipViolation::class);
-    expect(config()->all())->toBe($before)
-        ->and(DB::getQueryLog())->toBeEmpty();
-});
-
-test('disabled ownership keeps mapped defaults and persisted overrides without ownership tables', function (): void {
+test('config override applier projects mapped defaults and persisted overrides', function (): void {
     $this->defineSettings([
         'branding.name' => ['type' => SettingType::Text, 'default' => 'Platform name', 'overrides' => 'app.name'],
     ]);
@@ -79,9 +20,7 @@ test('disabled ownership keeps mapped defaults and persisted overrides without o
 
     settingsSetForTest('branding.name', 'Persisted platform');
     app(ConfigOverrideApplier::class)->apply();
-    expect(config('app.name'))->toBe('Persisted platform')
-        ->and(app(OwnershipContext::class)->snapshot()->mode)->toBe(OwnershipContextMode::Disabled)
-        ->and(Schema::hasTable('nvl_ownership_installations'))->toBeFalse();
+    expect(config('app.name'))->toBe('Persisted platform');
 });
 
 test('platform reader returns only records with explicit configuration mappings', function (): void {

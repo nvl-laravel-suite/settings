@@ -40,13 +40,6 @@
                     "default_expression": "NULL"
                 },
                 {
-                    "name": "ownershipEnvelope",
-                    "type": "?Nvl\\Support\\Ownership\\ValueObjects\\OwnershipJobEnvelope",
-                    "visibility": "private",
-                    "required": false,
-                    "default_expression": "NULL"
-                },
-                {
                     "name": "schemaVersion",
                     "type": "int",
                     "visibility": "public",

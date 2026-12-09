@@ -133,7 +133,6 @@
             "file": "src/Events/SettingChanged.php",
             "methods": [
                 "__construct",
-                "ownershipJobEnvelope",
                 "schemaVersion"
             ],
             "properties": [
@@ -253,19 +252,12 @@
             "kind": "class",
             "file": "src/Models/Setting.php",
             "methods": [
-                "delete",
-                "fresh",
                 "fullKey",
                 "getConnectionName",
                 "getTable",
                 "hasActiveOverride",
                 "isCustomised",
-                "newQueryForRestoration",
-                "ownershipDefinition",
-                "refresh",
-                "refreshForUpdate",
-                "resolved",
-                "save"
+                "resolved"
             ],
             "properties": [
                 "created_at",
@@ -277,8 +269,6 @@
                 "metadata",
                 "namespace",
                 "orphaned_at",
-                "owner_reference",
-                "owner_scope_key",
                 "revision",
                 "scope",
                 "synced_at",

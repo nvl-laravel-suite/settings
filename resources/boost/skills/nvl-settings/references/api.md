@@ -154,9 +154,8 @@ public static function tryFrom(string|int $value): ?static
 ## Nvl\Settings\Events\SettingChanged
 
 ```text
-final readonly class Nvl\Settings\Events\SettingChanged implements Nvl\Support\Contracts\DomainEvent, Nvl\Support\Ownership\Contracts\OwnershipQueuedJob
-public function __construct(string $id, string $key, int $revision, string $operation, ?Nvl\Settings\Support\SettingAuditContext $context=null, ?Nvl\Support\Ownership\ValueObjects\OwnershipJobEnvelope $ownershipEnvelope=null, int $schemaVersion=1): mixed
-public function ownershipJobEnvelope(): Nvl\Support\Ownership\ValueObjects\OwnershipJobEnvelope
+final readonly class Nvl\Settings\Events\SettingChanged implements Nvl\Support\Contracts\DomainEvent
+public function __construct(string $id, string $key, int $revision, string $operation, ?Nvl\Settings\Support\SettingAuditContext $context=null, int $schemaVersion=1): mixed
 public function schemaVersion(): int
 public readonly Nvl\Settings\Support\SettingAuditContext $context
 public readonly string $id
@@ -276,27 +275,13 @@ final class Nvl\Settings\Facades\Setting extends Illuminate\Support\Facades\Faca
 ## Nvl\Settings\Models\Setting
 
 ```text
-class Nvl\Settings\Models\Setting extends Illuminate\Database\Eloquent\Model implements Nvl\Support\Ownership\Contracts\Ownable
-public function delete(): mixed
-@return ($this is Pivot ? (bool | int | null) : (bool | null))
-resolved @return ($this is Illuminate\Database\Eloquent\Relations\Pivot ? (bool | int | null) : (bool | null))
-public function fresh(mixed $with=[]): ?static
-@param (array<array-key, mixed> | string) $with
+class Nvl\Settings\Models\Setting extends Illuminate\Database\Eloquent\Model
 public function fullKey(): string
 public function getConnectionName(): ?string
 public function getTable(): string
 public function hasActiveOverride(): bool
 public function isCustomised(): bool
-public function newQueryForRestoration(mixed $ids): Illuminate\Database\Eloquent\Builder
-@param (int | string | array<array-key, (int | string)>) $ids
-@return Builder<static>
-resolved @return Illuminate\Database\Eloquent\Builder<Nvl\Settings\Models\Setting>
-public static function ownershipDefinition(): Nvl\Support\Ownership\ValueObjects\OwnershipDefinition
-public function refresh(): static
-public function refreshForUpdate(): static
 public function resolved(): mixed
-public function save(array $options=[]): bool
-@param array<string, mixed> $options
 @property Carbon $created_at
 resolved @property Carbon\Carbon $created_at
 @property string $definition_hash
@@ -308,8 +293,6 @@ resolved @property Carbon\Carbon $created_at
 @property string $namespace
 @property (Carbon | null) $orphaned_at
 resolved @property (Carbon\Carbon | null) $orphaned_at
-@property (string | null) $owner_reference
-@property (string | null) $owner_scope_key
 @property int $revision
 @property string $scope
 @property (Carbon | null) $synced_at
@@ -402,7 +385,7 @@ resolved @return class-string<Nvl\Settings\Models\Setting>
 
 ```text
 final readonly class Nvl\Settings\Services\SettingReader
-public function __construct(Nvl\Settings\Support\DefinitionRepository $definitions, Nvl\Support\Ownership\Contracts\OwnershipBoundary $boundary): mixed
+public function __construct(Nvl\Settings\Support\DefinitionRepository $definitions): mixed
 public function get(string $key): array
 @return Resolved
 resolved @return array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}
@@ -420,7 +403,7 @@ resolved @return Illuminate\Pagination\LengthAwarePaginator<int, array{definitio
 
 ```text
 final readonly class Nvl\Settings\Services\SettingWriter
-public function __construct(Illuminate\Database\DatabaseManager $database, Nvl\Settings\Services\SettingValueValidator $values, Nvl\Settings\Services\SettingCache $cache, Nvl\Support\Ownership\Contracts\OwnershipBoundary $boundary, Nvl\Settings\Services\SettingCreator $creator, Nvl\Settings\Support\DefinitionRepository $definitions, Nvl\Settings\Contracts\SettingsAuthorization $authorization, Nvl\Settings\Contracts\SettingsAuditContextProvider $auditContext, Nvl\Support\Ownership\Contracts\OwnershipContext $ownershipContext, Nvl\Support\Events\DomainEventDispatcher $domainEvents, Nvl\Settings\Services\SettingsActorResolver $actors): mixed
+public function __construct(Illuminate\Database\DatabaseManager $database, Nvl\Settings\Services\SettingValueValidator $values, Nvl\Settings\Services\SettingCache $cache, Nvl\Settings\Services\SettingCreator $creator, Nvl\Settings\Support\DefinitionRepository $definitions, Nvl\Settings\Contracts\SettingsAuthorization $authorization, Nvl\Settings\Contracts\SettingsAuditContextProvider $auditContext, Nvl\Support\Events\DomainEventDispatcher $domainEvents, Nvl\Settings\Services\SettingsActorResolver $actors): mixed
 public function reset(string $key, Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor $actor, int $expectedRevision): array
 @return Resolved
 resolved @return array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}
@@ -436,7 +419,7 @@ public function sync(?string $provider=null, Nvl\Settings\Enums\SettingPruneStra
 
 ```text
 final readonly class Nvl\Settings\Services\SettingsAdopter
-public function __construct(Nvl\Settings\Services\SettingsAdoptionManifest $manifests, Nvl\Settings\Support\DefinitionRepository $definitions, Nvl\Settings\Services\SettingValueValidator $values, Nvl\Settings\Services\SettingWriter $writer, Nvl\Support\Ownership\Contracts\OwnershipBoundary $boundary): mixed
+public function __construct(Nvl\Settings\Services\SettingsAdoptionManifest $manifests, Nvl\Settings\Support\DefinitionRepository $definitions, Nvl\Settings\Services\SettingValueValidator $values, Nvl\Settings\Services\SettingWriter $writer): mixed
 public function execute(array $manifest, bool $apply=false, Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor|null $actor=null): array
 @param array<array-key, mixed> $manifest
 @return AdoptionResult
@@ -451,7 +434,7 @@ resolved @return array{mode: string, source_table: string, schema_fingerprint: s
 
 ```text
 final readonly class Nvl\Settings\Services\SettingsDoctor
-public function __construct(Nvl\Settings\Support\DefinitionRepository $definitions, Nvl\Support\Ownership\Services\OwnershipConstraintInspector $constraints): mixed
+public function __construct(Nvl\Settings\Support\DefinitionRepository $definitions): mixed
 public function inspect(): array
 @return list<Check>
 resolved @return list<array{key: string, severity: ('error' | 'warning' | 'info'), passed: bool, message: string}>

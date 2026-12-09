@@ -11,7 +11,6 @@ use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
-use Nvl\Ownership\Services\OwnershipAdoptionRegistry;
 use Nvl\Settings\Adoption\SettingsAdoptionAdapter;
 use Nvl\Settings\Console\Commands\AdoptCommand;
 use Nvl\Settings\Console\Commands\CacheCommand;
@@ -24,9 +23,6 @@ use Nvl\Settings\Contracts\SettingRepository;
 use Nvl\Settings\Contracts\SettingsAuditContextProvider;
 use Nvl\Settings\Contracts\SettingsAuthorization;
 use Nvl\Settings\Observers\SettingCacheObserver;
-use Nvl\Settings\Ownership\SettingsAdoptionAdapter as OwnershipAdopter;
-use Nvl\Settings\Ownership\SettingsContextParticipant;
-use Nvl\Settings\Ownership\SettingsResourceRegistrar as OwnershipRegistrar;
 use Nvl\Settings\Services\ConfigOverrideApplier;
 use Nvl\Settings\Services\ConfiguredSettingsAuthorization;
 use Nvl\Settings\Services\EmptySettingsAuditContextProvider;
@@ -45,9 +41,6 @@ use Nvl\Settings\Support\SettingsRules;
 use Nvl\Support\Adoption\AdoptionRegistry;
 use Nvl\Support\Doctor\PackageDoctorContributor;
 use Nvl\Support\Globals\GlobalNames;
-use Nvl\Support\Ownership\Contracts\OwnershipIntegratedProvider;
-use Nvl\Support\Ownership\Services\OwnershipContextParticipants;
-use Nvl\Support\Ownership\Services\OwnershipResourceRegistry;
 use Nvl\Support\Traits\MergesPackageConfiguration;
 use Nvl\Support\Traits\RegistersNamespacedResources;
 use WeakMap;
@@ -55,7 +48,7 @@ use WeakMap;
 /**
  * Registers settings discovery, persistence, commands, and optional config overrides.
  */
-final class SettingsServiceProvider extends ServiceProvider implements OwnershipIntegratedProvider
+final class SettingsServiceProvider extends ServiceProvider
 {
     use MergesPackageConfiguration;
     use RegistersNamespacedResources;
@@ -70,11 +63,6 @@ final class SettingsServiceProvider extends ServiceProvider implements Ownership
         $this->mergePackageConfiguration(__DIR__.'/../../config/nvl-settings.php', 'settings');
         $this->app->singleton(SettingModelRegistry::class);
         $this->app->booting(fn () => $this->app->make(SettingModelRegistry::class)->prepare());
-        $this->app->booted(function (): void {
-            if ($this->app->bound(OwnershipAdoptionRegistry::class)) {
-                $this->app->make(OwnershipAdoptionRegistry::class)->register('settings', OwnershipAdopter::class);
-            }
-        });
 
         $this->app->singleton(DefinitionRepository::class);
         $this->app->scoped(SettingCache::class);
@@ -102,8 +90,6 @@ final class SettingsServiceProvider extends ServiceProvider implements Ownership
      */
     public function boot(): void
     {
-        $this->app->make(OwnershipRegistrar::class)->register($this->app->make(OwnershipResourceRegistry::class), $this->app->make('config')->get('nvl-ownership.enabled') === true);
-        $this->app->make(OwnershipContextParticipants::class)->register(SettingsContextParticipant::class);
         $this->app->make(AdoptionRegistry::class)->register('settings', SettingsAdoptionAdapter::class);
         $this->app->make(GlobalNames::class)->translations('settings', __DIR__.'/../../lang', $this->app->make('translation.loader'));
         $this->publishes([

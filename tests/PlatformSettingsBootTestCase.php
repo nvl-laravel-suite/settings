@@ -66,7 +66,7 @@ abstract class PlatformSettingsBootTestCase extends Orchestra
     }
 
     /**
-     * Register the provider chain used by a Settings consumer with Tenancy installed.
+     * Register the provider chain used by a Settings consumer.
      *
      * @return list<class-string>
      */
