@@ -88,7 +88,7 @@
                 }
             ],
             "security_notes": [
-                "Value-free setting ID, key, revision and operation; actor identity comes only from the explicit mutation principal. Optional bounded request metadata comes from a consumer provider. The private native OwnershipJobEnvelope contains scalar capture, no model."
+                "Value-free setting ID, key, revision and operation; actor identity comes only from the explicit mutation principal. Optional bounded request metadata comes from a consumer provider."
             ],
             "no_op_semantics": "Equivalent set writes and resets of uncustomized rows emit nothing. Rolled back writes emit nothing; captured facts publish after the actual outer source connection commit."
         }
@@ -196,10 +196,10 @@
         "manual_producers": "Use Nvl\\Support\\Events\\DomainEventDispatcher::dispatch($event, $writerConnection). Native Event::dispatch() is immediate and has no package interception."
     },
     "security_notes": [
-        "Value-free setting ID, key, revision and operation; actor identity comes only from the explicit mutation principal. Optional bounded request metadata comes from a consumer provider. The private native OwnershipJobEnvelope contains scalar capture, no model."
+        "Value-free setting ID, key, revision and operation; actor identity comes only from the explicit mutation principal. Optional bounded request metadata comes from a consumer provider."
     ],
     "no_op_semantics": "Equivalent set writes and resets of uncustomized rows emit nothing. Rolled back writes emit nothing; captured facts publish after the actual outer source connection commit.",
     "notes": [
-        "SettingChanged constructs a non-null SettingAuditContext and SettingSubjectReference from its ID. Production writers capture a native OwnershipJobEnvelope before commit; constructing an event without capture does not grant ownership authority."
+        "SettingChanged constructs a non-null SettingAuditContext and SettingSubjectReference from its ID without leaking setting values or live models."
     ]
 }

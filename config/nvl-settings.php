@@ -24,7 +24,7 @@ return [
         'maximum_files' => 1_000,
         'maximum_file_bytes' => 262_144,
         'maximum_json_depth' => 64,
-        'cache' => env('NVL_SETTINGS_DISCOVERY_CACHE', true),
+        'cache' => filter_var(env('NVL_SETTINGS_DISCOVERY_CACHE', true), FILTER_VALIDATE_BOOL),
         'cache_path' => null,
     ],
 
@@ -46,14 +46,14 @@ return [
     ],
 
     'cache' => [
-        'enabled' => env('NVL_SETTINGS_CACHE', true),
+        'enabled' => filter_var(env('NVL_SETTINGS_CACHE', true), FILTER_VALIDATE_BOOL),
         'store' => null,
         'key' => 'nvl:settings:v2',
         'ttl' => 300,
     ],
 
     'overrides' => [
-        'enabled' => env('NVL_SETTINGS_CONFIG_OVERRIDES', false),
+        'enabled' => filter_var(env('NVL_SETTINGS_CONFIG_OVERRIDES', false), FILTER_VALIDATE_BOOL),
         // Host patterns added to the built-in denials, which always apply:
         // app.key, app.debug, app.env, app.timezone, database.*, cache.* and nvl-settings.*.
         'denied' => [],

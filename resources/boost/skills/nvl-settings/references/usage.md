@@ -17,17 +17,16 @@ return [
             'default' => 'My site',
             'rules' => ['string', 'max:120'],
             'description' => 'Public site title',
-            'tenant_override' => true,
         ],
     ],
 ];
 ```
 
-`tenant_override` is the actual native definition key controlling owner override admission; it does not enable a legacy tenancy runtime. The host decides whether the value may vary by owner. Top-level keys are `namespace`, `settings`, `scopes`; scoped groups create `namespace.scope.key`, while the example creates `site.title`. Namespace must match the filename. JSON definitions use backed type strings and portable rules rather than PHP enum/rule objects.
+Top-level keys are `namespace`, `settings`, `scopes`; scoped groups create `namespace.scope.key`, while the example creates `site.title`. Namespace must match the filename. JSON definitions use backed type strings and portable rules rather than PHP enum/rule objects.
 
 Leaves may contain multiple dot-separated segments. Define the scope as its own map key. Each segment permits 100 characters, and a complete leaf permits 255. Duplicate full keys and changes to the scope boundary of an existing row are rejected. For host presentation, `PresentationCatalog` exposes scope and setting metadata using `metadata.group`, `metadata.label`, `metadata.hint` and `position`.
 
-Per-setting fields are `type`, `default`, `description`, `rules`, `position`, `overrides`, `tenant_override`, `metadata`, `config_key`; unknown keys reject. `config_key` names the config path `EffectiveValueResolver` reads after an active override; it does not project values into config (that is `overrides`). Types are `SettingType::Text` (`string`), `Integer` (`int`), `Decimal`, `Boolean` (`bool`), `Json`, `Enum`, `Date`, `DateTime`. Exact runtime codecs/rules decide accepted values; decimal values are canonical strings after decoding, and a float decimal is stored as its exact shortest plain decimal text (`0.00001`, never `1.0E-5`); text and enum values reject NUL bytes; JSON floats keep their zero fraction (`1.0` reads back as `1.0`). Null defaults/overrides need compatible validation rules. `SettingsRules::integerListBetween` and `integerMapBetween` support bounded structured integer settings.
+Per-setting fields are `type`, `default`, `description`, `rules`, `position`, `overrides`, `metadata`, `config_key`; unknown keys reject. `config_key` names the config path `EffectiveValueResolver` reads after an active override; it does not project values into config (that is `overrides`). Types are `SettingType::Text` (`string`), `Integer` (`int`), `Decimal`, `Boolean` (`bool`), `Json`, `Enum`, `Date`, `DateTime`. Exact runtime codecs/rules decide accepted values; decimal values are canonical strings after decoding, and a float decimal is stored as its exact shortest plain decimal text (`0.00001`, never `1.0E-5`); text and enum values reject NUL bytes; JSON floats keep their zero fraction (`1.0` reads back as `1.0`). Null defaults/overrides need compatible validation rules. `SettingsRules::integerListBetween` and `integerMapBetween` support bounded structured integer settings.
 
 Discovery defaults to `settings`, recursively includes PHP/JSON definitions, does not follow symlinks, and bounds file count (1,000), bytes (262,144/file) and JSON depth (64). Configure roots deliberately: a root that matches no directory contributes no definitions, and only produces a validate warning (`missing_roots`) and the advisory doctor check `definitions.roots`. Set `'paths' => []` when the host has no file definitions. `DefinitionRepository::fake` is a host-test seam, not a production definition source.
 
@@ -52,7 +51,7 @@ $reset = $writer->reset('site.title', $actor,
 
 `get` returns `key`, `value`, `source`, `type`, `revision`, `definition_hash`, `has_override`, `orphaned`, `valid_from`, `valid_until`. `type` is a `SettingType` enum. A definition-only read reports revision zero and definition default; source becomes `database` only while an active override supplies the value. Persisted rows retain their persisted codec type/hash until successful definition synchronization. `getMany` takes a list of at most 500 string keys, deduplicates them and returns resolved records in first-input order.
 
-`paginate` accepts only `namespace`, `scope`, `search`, `page`, `per_page`; the first three are nullable strings, page starts at one, and per-page is 1–100 (default 50). Each paginator item contains `definition` and `value` records. Runtime reads have no management actor parameter: the application authorizes management endpoints and enters native owner scope as required.
+`paginate` accepts only `namespace`, `scope`, `search`, `page`, `per_page`; the first three are nullable strings, page starts at one, and per-page is 1–100 (default 50). Each paginator item contains `definition` and `value` records. Runtime reads have no management actor parameter: the application authorizes management endpoints explicitly.
 
 Use `EffectiveValueResolver` when a host needs an active override followed by `config_key` or key-based config lookup. Its default final fallback is the supplied caller value. `SettingFallbackPolicy::DefinitionDefault` chooses the source definition default when available. Explicit null, false, and zero remain effective values.
 
@@ -76,7 +75,7 @@ Options accept only `valid_from`/`valid_until` as `DateTimeInterface|string|null
 
 The service owns a transaction on the model's actual connection, locks the canonical row and applies compare-and-swap. An outer host transaction remains authoritative: cache invalidation and `SettingChanged` dispatch follow its commit, and rollback cancels them. Events contain identity/key/revision/operation and explicit-principal audit context, not setting values or ambient Request/Auth data. Bind `SettingsAuditContextProvider` only when the host needs bounded additional metadata. Canonically equivalent writes emit no duplicate event; no durable external-provider exactly-once guarantee is implied.
 
-Cache identity includes the configured model/source/table, owner and definition hashes. A transaction on the Settings source reads its own writes without borrowing shared cache state. Keep these dimensions when substituting host cache infrastructure; a global cache key alone cannot isolate owners or alternate model connections.
+Cache identity includes the configured model/source/table and definition hashes. A transaction on the Settings source reads its own writes without borrowing shared cache state. Keep these dimensions when substituting host cache infrastructure; a global cache key alone cannot isolate alternate model connections.
 
 ## Model substitution and platform overrides
 
@@ -114,4 +113,4 @@ For checkpointed batches, run `nvl:adopt settings plan|apply|verify|activate <ma
 
 Definitions are file-defined: unknown keys throw and `reset` never deletes a definition. There is no runtime API to create, rename, retype or delete definitions. Keep dynamic, runtime-managed settings and their lifecycle in the host, and adopt only overrides of definitions you have added to source.
 
-Apply writes and reconciliation share one target transaction, so a stale revision/count/definition mismatch rolls back the import. This imports an already-staged source; it does not invent key mappings or convert schemas. Doctor returns bounded `key`, `severity`, `passed`, `message` diagnostics. Test definitions, exact revisions, null/window behavior, configured models, real owner admission, actual cache/outer-rollback semantics and config restoration through focused host tests.
+Apply writes and reconciliation share one target transaction, so a stale revision/count/definition mismatch rolls back the import. This imports an already-staged source; it does not invent key mappings or convert schemas. Doctor returns bounded `key`, `severity`, `passed`, `message` diagnostics. Test definitions, exact revisions, null/window behavior, configured models, authorization policy, actual cache/outer-rollback semantics and config restoration through focused host tests.

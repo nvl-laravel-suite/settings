@@ -227,3 +227,19 @@ it('doctor rejects partial setting identity uniqueness', function (): void {
             'message' => 'The required identity index is missing, partial or not ready.',
         ]);
 });
+
+it('coerces boolean environment flags in nvl-settings config to strict booleans', function (): void {
+    putenv('NVL_SETTINGS_CONFIG_OVERRIDES=1');
+    putenv('NVL_SETTINGS_CACHE=0');
+    putenv('NVL_SETTINGS_DISCOVERY_CACHE=0');
+    try {
+        $loaded = require dirname(__DIR__).'/config/nvl-settings.php';
+        expect($loaded['overrides']['enabled'])->toBeTrue()
+            ->and($loaded['cache']['enabled'])->toBeFalse()
+            ->and($loaded['discovery']['cache'])->toBeFalse();
+    } finally {
+        putenv('NVL_SETTINGS_CONFIG_OVERRIDES');
+        putenv('NVL_SETTINGS_CACHE');
+        putenv('NVL_SETTINGS_DISCOVERY_CACHE');
+    }
+});

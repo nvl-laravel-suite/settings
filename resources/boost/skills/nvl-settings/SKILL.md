@@ -66,6 +66,6 @@ Keep model storage/schema provisioning and transport resources in the host.
 Run `nvl:settings:validate`, `nvl:settings:sync --dry-run`, then reviewed synchronization.
 Use `nvl:settings:doctor --strict --format=json` for bounded diagnostics.
 Adoption plans are count/revision constrained; applying requires an explicit authorized background actor.
-Test types, null/omission, stale revisions, selected connections, owner admission and outer rollback.
+Test types, null/omission, stale revisions, selected connections, authorization and outer rollback.
 Test config restoration and actual cache isolation, not only controller validation.
 No Data/TypeScript runtime or package routes are required.
