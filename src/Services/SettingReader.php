@@ -12,6 +12,7 @@ use InvalidArgumentException;
 use Nvl\Settings\Models\Setting;
 use Nvl\Settings\Support\Definition;
 use Nvl\Settings\Support\DefinitionRepository;
+use Nvl\Settings\Support\SettingKey;
 use Nvl\Settings\Support\SettingRecord;
 
 /**
@@ -64,6 +65,43 @@ final readonly class SettingReader
             static fn (string $key): array => SettingRecord::resolved($definitions[$key], $records[$key] ?? null),
             $keys,
         );
+    }
+
+    /**
+     * Return all ordered definitions for one namespace and optional scope paired with their resolved values in one query.
+     *
+     * @return list<array{definition: DefinitionRecord, value: Resolved}>
+     */
+    public function forScope(string $namespace, string $scope = ''): array
+    {
+        if (! SettingKey::segment($namespace) || ($scope !== '' && ! SettingKey::segment($scope))) {
+            throw new InvalidArgumentException('Settings scope lookup requires a valid namespace and optional scope.');
+        }
+
+        $definitions = array_filter(
+            $this->definitions->all(),
+            static fn (Definition $definition): bool => $definition->namespace === $namespace
+                && $definition->scope === $scope,
+        );
+
+        if ($definitions === []) {
+            return [];
+        }
+
+        uasort($definitions, static fn (Definition $left, Definition $right): int => [
+            $left->position, $left->key,
+        ] <=> [
+            $right->position, $right->key,
+        ]);
+
+        $records = SettingModelRegistry::query()
+            ->where('namespace', $namespace)
+            ->where('scope', $scope)
+            ->get()
+            ->keyBy(static fn (Setting $setting): string => $setting->fullKey())
+            ->all();
+
+        return $this->pageItems($definitions, $records);
     }
 
     /**

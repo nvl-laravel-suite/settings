@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Nvl\Settings\Services;
 
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use JsonException;
+use Nvl\Settings\Enums\SettingType;
 use Nvl\Settings\Support\Definition;
 
 /**
@@ -18,6 +20,50 @@ use Nvl\Settings\Support\Definition;
 final readonly class SettingValueValidator
 {
     /**
+     * Build the Laravel validation rule set for one definition.
+     *
+     * @param  list<mixed>  $rules
+     * @param  list<bool|float|int|string>|null  $options
+     * @param  list<mixed>  $itemRules
+     * @return array<string, list<mixed>>
+     */
+    public static function rulesFor(
+        SettingType $type,
+        array $rules,
+        ?array $options = null,
+        bool $nullable = false,
+        array $itemRules = [],
+    ): array {
+        $valueRules = [];
+
+        if ($nullable && ! in_array('nullable', $rules, true)) {
+            $valueRules[] = 'nullable';
+        }
+
+        $valueRules = [...$valueRules, ...$type->baseRules()];
+
+        if ($options !== null && $type !== SettingType::Json) {
+            $valueRules[] = Rule::in($options);
+        }
+
+        $valueRules = [...$valueRules, ...$rules];
+
+        $ruleSet = ['value' => $valueRules];
+
+        if ($type === SettingType::Json && ($options !== null || $itemRules !== [])) {
+            $nestedRules = [];
+
+            if ($options !== null) {
+                $nestedRules[] = Rule::in($options);
+            }
+
+            $ruleSet['value.*'] = [...$nestedRules, ...$itemRules];
+        }
+
+        return $ruleSet;
+    }
+
+    /**
      * Validate one runtime setting value against its complete definition.
      *
      * @throws ValidationException
@@ -26,12 +72,18 @@ final readonly class SettingValueValidator
     {
         $validator = Validator::make(
             ['value' => $value],
-            ['value' => [...$definition->type->baseRules(), ...$definition->rules]],
+            self::rulesFor(
+                $definition->type,
+                array_values($definition->rules),
+                $definition->options,
+                $definition->nullable,
+                $definition->itemRules,
+            ),
         );
 
         if ($validator->fails()) {
             throw ValidationException::withMessages([
-                $attribute => $validator->errors()->get('value'),
+                $attribute => $validator->errors()->all(),
             ]);
         }
 

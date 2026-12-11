@@ -10,7 +10,13 @@ use Illuminate\Support\Facades\Facade;
  * Provides static access to the consumer-facing settings repository.
  *
  * @method static mixed get(string $key)
+ * @method static array<string, mixed> getMany(array<int, string> $keys)
  * @method static bool has(string $key)
+ * @method static bool bool(string $key)
+ * @method static int int(string $key)
+ * @method static float float(string $key)
+ * @method static string string(string $key)
+ * @method static array<mixed> array(string $key)
  *
  * @api
  */

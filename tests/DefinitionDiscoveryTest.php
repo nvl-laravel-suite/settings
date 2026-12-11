@@ -137,7 +137,7 @@ it('bounds JSON definition nesting by the configured maximum depth', function ()
     }
 });
 
-it('rejects a namespace declared in two discovery roots', function (): void {
+it('rejects duplicate setting keys declared across two discovery roots', function (): void {
     $first = settingsDiscoveryRoot();
     $second = settingsDiscoveryRoot();
     $source = '{"namespace":"site","settings":{"title":{"type":"string","default":"Site"}}}';
@@ -147,7 +147,7 @@ it('rejects a namespace declared in two discovery roots', function (): void {
 
     try {
         expect(fn () => app(DefinitionRepository::class)->refresh())
-            ->toThrow(DuplicateSettingException::class, 'Namespace [site] is declared by both');
+            ->toThrow(DuplicateSettingException::class, 'Setting [site.title] is duplicated.');
     } finally {
         app(Filesystem::class)->deleteDirectory($first);
         app(Filesystem::class)->deleteDirectory($second);

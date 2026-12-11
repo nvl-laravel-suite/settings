@@ -6,6 +6,7 @@ namespace Nvl\Settings\Services;
 
 use Illuminate\Contracts\Cache\Factory;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Nvl\Settings\Models\Setting;
@@ -24,6 +25,15 @@ final class SettingCache
     private ?array $definitionSet = null;
 
     private string $definitionFingerprint = '';
+
+    /** @var array<string, string> */
+    private array $memoryGenerations = [];
+
+    /** @var array<string, array<string, ?Setting>> */
+    private array $memoryRecords = [];
+
+    /** @var array<string, array<string, Setting>> */
+    private array $memorySnapshots = [];
 
     /**
      * Create the settings record cache.
@@ -45,10 +55,29 @@ final class SettingCache
             return $this->fetch();
         }
 
-        return collect($this->payload($this->entryIdentity()))->map($this->hydrate(...))->values();
+        $identity = $this->identity();
+        $generation = $this->generation($identity);
+        $slot = $this->memorySlot($identity, $generation);
+
+        if (! isset($this->memorySnapshots[$slot])) {
+            $payload = $this->payload(new SettingCacheIdentity(
+                $identity->store,
+                $identity->key.':'.$generation.':records',
+            ));
+            $snapshot = [];
+
+            foreach ($payload as $attributes) {
+                $setting = $this->hydrate($attributes);
+                $snapshot[$this->tupleKey($setting->namespace, $setting->scope, $setting->key)] = $setting;
+            }
+
+            $this->memorySnapshots[$slot] = $snapshot;
+        }
+
+        return collect(array_values($this->memorySnapshots[$slot]));
     }
 
-    /** Return one record without hydrating the rest of the cached catalog. */
+    /** Return one record without hydrating the rest of the cached catalog unless snapshot strategy is configured. */
     public function record(string $key): ?Setting
     {
         $definition = $this->definitions->get($key);
@@ -60,9 +89,83 @@ final class SettingCache
                 ->first();
         }
 
-        $payload = $this->payload($this->recordIdentity($key), $definition);
+        $identity = $this->identity();
+        $generation = $this->generation($identity);
+        $slot = $this->memorySlot($identity, $generation);
+        $tuple = $this->tupleKey($definition->namespace, $definition->scope, $definition->key);
 
-        return isset($payload[0]) ? $this->hydrate($payload[0]) : null;
+        if (isset($this->memorySnapshots[$slot])) {
+            return $this->memorySnapshots[$slot][$tuple] ?? null;
+        }
+
+        if ($this->strategy() === 'snapshot') {
+            $this->records();
+
+            return $this->memorySnapshots[$slot][$tuple] ?? null;
+        }
+
+        if (array_key_exists($key, $this->memoryRecords[$slot] ?? [])) {
+            return $this->memoryRecords[$slot][$key];
+        }
+
+        $payload = $this->payload(
+            new SettingCacheIdentity($identity->store, $identity->key.':'.$generation.':'.hash('sha256', $key)),
+            $definition,
+        );
+        $record = isset($payload[0]) ? $this->hydrate($payload[0]) : null;
+        $this->memoryRecords[$slot][$key] = $record;
+
+        return $record;
+    }
+
+    /**
+     * Return records for a bounded set of defined keys, batching database reads when cache is bypassed.
+     *
+     * @param  array<string, Definition>  $definitions
+     * @return array<string, Setting>
+     */
+    public function recordsFor(array $definitions): array
+    {
+        if ($definitions === []) {
+            return [];
+        }
+
+        if (! $this->usesCache()) {
+            return SettingModelRegistry::query()
+                ->where(static function (Builder $query) use ($definitions): void {
+                    foreach ($definitions as $definition) {
+                        $query->orWhere(static function (Builder $identity) use ($definition): void {
+                            $identity->where('namespace', $definition->namespace)
+                                ->where('scope', $definition->scope)
+                                ->where('key', $definition->key);
+                        });
+                    }
+                })
+                ->get()
+                ->keyBy(static fn (Setting $setting): string => $setting->fullKey())
+                ->all();
+        }
+
+        $records = [];
+        foreach (array_keys($definitions) as $key) {
+            $record = $this->record($key);
+            if ($record instanceof Setting) {
+                $records[$key] = $record;
+            }
+        }
+
+        return $records;
+    }
+
+    /**
+     * Clear the in-memory request/process cache without touching the shared cache store.
+     * Useful for long-lived workers (such as Octane) or explicit test isolation.
+     */
+    public function flushMemory(): void
+    {
+        $this->memoryGenerations = [];
+        $this->memoryRecords = [];
+        $this->memorySnapshots = [];
     }
 
     /** Return the generation-qualified cache identity for one defined setting. */
@@ -77,6 +180,21 @@ final class SettingCache
     private function entryIdentity(?string $key = null): SettingCacheIdentity
     {
         $identity = $this->identity();
+        $generation = $this->generation($identity);
+
+        return new SettingCacheIdentity($identity->store, $identity->key.':'.$generation.':'.($key === null ? 'records' : hash('sha256', $key)));
+    }
+
+    /** Resolve or initialize the cache generation for one identity, memoized in memory when caching is active. */
+    private function generation(SettingCacheIdentity $identity): string
+    {
+        $bucket = $this->memoryBucket($identity);
+        $cacheActive = $this->usesCache();
+
+        if ($cacheActive && isset($this->memoryGenerations[$bucket])) {
+            return $this->memoryGenerations[$bucket];
+        }
+
         $store = $this->cache->store($identity->store);
         $generationKey = $identity->key.':generation';
         $generation = $store->get($generationKey);
@@ -88,7 +206,37 @@ final class SettingCache
             $generation = (string) Str::uuid();
         }
 
-        return new SettingCacheIdentity($identity->store, $identity->key.':'.$generation.':'.($key === null ? 'records' : hash('sha256', $key)));
+        if ($cacheActive) {
+            $this->memoryGenerations[$bucket] = $generation;
+        }
+
+        return $generation;
+    }
+
+    /** Return the configured cache strategy ('record' or 'snapshot'). */
+    private function strategy(): string
+    {
+        return config('nvl-settings.cache.strategy', 'record') === 'snapshot'
+            ? 'snapshot'
+            : 'record';
+    }
+
+    /** Build the in-memory partition key for one storage identity. */
+    private function memoryBucket(SettingCacheIdentity $identity): string
+    {
+        return ($identity->store ?? '')."\0".$identity->key;
+    }
+
+    /** Build the generation-qualified in-memory key for one storage identity. */
+    private function memorySlot(SettingCacheIdentity $identity, string $generation): string
+    {
+        return $this->memoryBucket($identity)."\0".$generation;
+    }
+
+    /** Build an exact (namespace, scope, key) lookup key so snapshot reads honor scope boundaries. */
+    private function tupleKey(string $namespace, string $scope, string $key): string
+    {
+        return $namespace."\0".$scope."\0".$key;
     }
 
     /** Return a finite cache lifetime, including for obsolete generations. */
@@ -166,6 +314,21 @@ final class SettingCache
     public function flushIdentity(SettingCacheIdentity $identity): void
     {
         $this->cache->store($identity->store)->forget($identity->key.':generation');
+
+        $bucket = $this->memoryBucket($identity);
+        unset($this->memoryGenerations[$bucket]);
+
+        $prefix = $bucket."\0";
+        foreach (array_keys($this->memoryRecords) as $slot) {
+            if (str_starts_with($slot, $prefix)) {
+                unset($this->memoryRecords[$slot]);
+            }
+        }
+        foreach (array_keys($this->memorySnapshots) as $slot) {
+            if (str_starts_with($slot, $prefix)) {
+                unset($this->memorySnapshots[$slot]);
+            }
+        }
     }
 
     /**

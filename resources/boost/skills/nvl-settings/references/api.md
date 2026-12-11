@@ -40,6 +40,7 @@ Search for the relevant fully qualified service or contract and read only its ma
 - `Nvl\Settings\Support\SettingAuditContext`
 - `Nvl\Settings\Support\SettingSubjectReference`
 - `Nvl\Settings\Support\SettingsRules`
+- `Nvl\Settings\Testing\InteractsWithSettings`
 
 ## Nvl\Settings\Contracts\SettingRepository
 
@@ -268,8 +269,14 @@ public function translationParameters(): array
 
 ```text
 final class Nvl\Settings\Facades\Setting extends Illuminate\Support\Facades\Facade
+@method static array<mixed> array(string $key)
+@method static bool bool(string $key)
+@method static float float(string $key)
 @method static mixed get(string $key)
+@method static array<string, mixed> getMany(array<int, string> $keys)
 @method static bool has(string $key)
+@method static int int(string $key)
+@method static string string(string $key)
 ```
 
 ## Nvl\Settings\Models\Setting
@@ -336,8 +343,26 @@ public readonly int $minimum
 
 ```text
 final readonly class Nvl\Settings\Services\EffectiveValueResolver
+public const int MAX_KEYS=500
 public function __construct(Nvl\Settings\Support\DefinitionRepository $definitions, Nvl\Settings\Services\SettingCache $cache, Illuminate\Contracts\Config\Repository $config): mixed
+public function array(string $key, ?array $default=null, ?Nvl\Settings\Enums\SettingFallbackPolicy $policy=null): array
+@param (array<mixed> | null) $default
+@return array<mixed>
+public function bool(string $key, ?bool $default=null, ?Nvl\Settings\Enums\SettingFallbackPolicy $policy=null): bool
+public function float(string $key, ?float $default=null, ?Nvl\Settings\Enums\SettingFallbackPolicy $policy=null): float
 public function get(string $key, mixed $default=null, Nvl\Settings\Enums\SettingFallbackPolicy $policy=\Nvl\Settings\Enums\SettingFallbackPolicy::CallerDefault): mixed
+public function getMany(array $keys, mixed $default=null, Nvl\Settings\Enums\SettingFallbackPolicy $policy=\Nvl\Settings\Enums\SettingFallbackPolicy::CallerDefault): array
+@param array<array-key, mixed> $keys
+@return array<string, mixed>
+public function inspect(string $key, Nvl\Settings\Enums\SettingFallbackPolicy $policy=\Nvl\Settings\Enums\SettingFallbackPolicy::DefinitionDefault, mixed $default=null): array
+@return Resolved
+resolved @return array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}
+public function inspectMany(array $keys, Nvl\Settings\Enums\SettingFallbackPolicy $policy=\Nvl\Settings\Enums\SettingFallbackPolicy::DefinitionDefault, mixed $default=null): array
+@param array<array-key, mixed> $keys
+@return array<string, Resolved>
+resolved @return array<string, array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}>
+public function int(string $key, ?int $default=null, ?Nvl\Settings\Enums\SettingFallbackPolicy $policy=null): int
+public function string(string $key, ?string $default=null, ?Nvl\Settings\Enums\SettingFallbackPolicy $policy=null): string
 ```
 
 ## Nvl\Settings\Services\PlatformSettingsRuntime
@@ -365,7 +390,7 @@ public function __construct(Nvl\Settings\Support\DefinitionRepository $definitio
 resolved @param list<Nvl\Settings\Support\ScopeDefinition> $scopes
 public function fields(string $scope): array
 @return list<array{key: string, group: ?string, order: int, label: ?string, hint: ?string, definition: DefinitionRecord}>
-resolved @return list<array{key: string, group: ?string, order: int, label: ?string, hint: ?string, definition: array{key: string, namespace: string, scope: string, type: Nvl\Settings\Enums\SettingType, default: mixed, description: string, position: int, metadata: array<string, mixed>, definition_hash: string}}>
+resolved @return list<array{key: string, group: ?string, order: int, label: ?string, hint: ?string, definition: array{key: string, namespace: string, scope: string, type: Nvl\Settings\Enums\SettingType, default: mixed, description: string, position: int, metadata: array<string, mixed>, definition_hash: string, options: (list<(bool | float | int | string)> | null), nullable: bool}}>
 public function scopes(): array
 @return list<ScopeDefinition>
 resolved @return list<Nvl\Settings\Support\ScopeDefinition>
@@ -386,6 +411,9 @@ resolved @return class-string<Nvl\Settings\Models\Setting>
 ```text
 final readonly class Nvl\Settings\Services\SettingReader
 public function __construct(Nvl\Settings\Support\DefinitionRepository $definitions): mixed
+public function forScope(string $namespace, string $scope=""): array
+@return list<array{definition: DefinitionRecord, value: Resolved}>
+resolved @return list<array{definition: array{key: string, namespace: string, scope: string, type: Nvl\Settings\Enums\SettingType, default: mixed, description: string, position: int, metadata: array<string, mixed>, definition_hash: string, options: (list<(bool | float | int | string)> | null), nullable: bool}, value: array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}}>
 public function get(string $key): array
 @return Resolved
 resolved @return array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}
@@ -396,21 +424,32 @@ resolved @return list<array{key: string, value: mixed, source: string, type: Nvl
 public function paginate(array $query=[]): Illuminate\Pagination\LengthAwarePaginator
 @param array{namespace?: (string | null), scope?: (string | null), search?: (string | null), page?: int, per_page?: int} $query
 @return LengthAwarePaginator<int, array{definition: DefinitionRecord, value: Resolved}>
-resolved @return Illuminate\Pagination\LengthAwarePaginator<int, array{definition: array{key: string, namespace: string, scope: string, type: Nvl\Settings\Enums\SettingType, default: mixed, description: string, position: int, metadata: array<string, mixed>, definition_hash: string}, value: array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}}>
+resolved @return Illuminate\Pagination\LengthAwarePaginator<int, array{definition: array{key: string, namespace: string, scope: string, type: Nvl\Settings\Enums\SettingType, default: mixed, description: string, position: int, metadata: array<string, mixed>, definition_hash: string, options: (list<(bool | float | int | string)> | null), nullable: bool}, value: array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}}>
 ```
 
 ## Nvl\Settings\Services\SettingWriter
 
 ```text
 final readonly class Nvl\Settings\Services\SettingWriter
+public const int MAX_BATCH_SIZE=500
 public function __construct(Illuminate\Database\DatabaseManager $database, Nvl\Settings\Services\SettingValueValidator $values, Nvl\Settings\Services\SettingCache $cache, Nvl\Settings\Services\SettingCreator $creator, Nvl\Settings\Support\DefinitionRepository $definitions, Nvl\Settings\Contracts\SettingsAuthorization $authorization, Nvl\Settings\Contracts\SettingsAuditContextProvider $auditContext, Nvl\Support\Events\DomainEventDispatcher $domainEvents, Nvl\Settings\Services\SettingsActorResolver $actors): mixed
 public function reset(string $key, Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor $actor, int $expectedRevision): array
 @return Resolved
 resolved @return array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}
+public function resetMany(array $expectedRevisions, Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor $actor): array
+@param array<string, int> $expectedRevisions
+@return array<string, Resolved>
+resolved @return array<string, array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}>
 public function set(string $key, mixed $value, Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor $actor, ?int $expectedRevision=null, array $options=[]): array
 @param array{valid_from?: (DateTimeInterface | string | null), valid_until?: (DateTimeInterface | string | null)} $options
 @return Resolved
 resolved @return array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}
+public function setMany(array $mutations, Illuminate\Contracts\Auth\Authenticatable|Nvl\Support\Enums\SystemActor $actor, ?Closure $validate=null): array
+@param array<string, array{value: mixed, expected_revision?: (int | null), valid_from?: (DateTimeInterface | string | null), valid_until?: (DateTimeInterface | string | null)}> $mutations
+@param (Closure(array<string, mixed>, array<string, Definition>): (array<string, (list<string> | string)> | null | void) | null) $validate
+resolved @param (Closure(array<string, mixed>, array<string, Nvl\Settings\Support\Definition>): (array<string, (list<string> | string)> | null | void) | null) $validate
+@return array<string, Resolved>
+resolved @return array<string, array{key: string, value: mixed, source: string, type: Nvl\Settings\Enums\SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}>
 public function sync(?string $provider=null, Nvl\Settings\Enums\SettingPruneStrategy $prune=\Nvl\Settings\Enums\SettingPruneStrategy::Orphan, bool $dryRun=false, bool $force=false): array
 @return array{synchronized: int, orphans: int, failures: list<string>}
 ```
@@ -453,18 +492,25 @@ public function inspect(): array
 
 ```text
 final readonly class Nvl\Settings\Support\Definition
+public function __construct(string $namespace, string $scope, string $key, Nvl\Settings\Enums\SettingType $type, mixed $default, string $description, array $rules, int $position, ?string $overrides, bool $tenantOverride, array $metadata, string $source, ?string $configKey=null, ?array $options=null, bool $nullable=false, array $itemRules=[]): mixed
 @param array<int, mixed> $rules
-public function __construct(string $namespace, string $scope, string $key, Nvl\Settings\Enums\SettingType $type, mixed $default, string $description, array $rules, int $position, ?string $overrides, bool $tenantOverride, array $metadata, string $source, ?string $configKey=null): mixed
-@param array<int, mixed> $rules
+@param bool $tenantOverride
 @param array<string, mixed> $metadata
+@param (list<(bool | float | int | string)> | null) $options
+@param list<mixed> $itemRules
 public function hash(): string
 public readonly ?string $configKey
 public readonly mixed $default
 public readonly string $description
+public readonly array $itemRules
+@param list<mixed> $itemRules
 public readonly string $key
 public readonly array $metadata
 @param array<string, mixed> $metadata
 public readonly string $namespace
+public readonly bool $nullable
+public readonly ?array $options
+@param (list<(bool | float | int | string)> | null) $options
 public readonly ?string $overrides
 public readonly int $position
 public readonly array $rules
@@ -472,6 +518,7 @@ public readonly array $rules
 public readonly string $scope
 public readonly string $source
 public readonly bool $tenantOverride
+@param bool $tenantOverride
 public readonly Nvl\Settings\Enums\SettingType $type
 ```
 
@@ -488,25 +535,33 @@ public function all(): array
 resolved @return array<string, Nvl\Settings\Support\Definition>
 public function cachePath(): string
 public function checksum(?array $map=null): string
-@param (array<string, string> | null) $map
-public function fake(array $definitions): void
-@param array<string, array{type: SettingType, default?: mixed, scope?: string, description?: string, rules?: array<int, mixed>, position?: int, overrides?: (string | null), tenant_override?: bool, metadata?: array<string, mixed>, config_key?: (string | null)}> $definitions
-resolved @param array<string, array{type: Nvl\Settings\Enums\SettingType, default?: mixed, scope?: string, description?: string, rules?: array<int, mixed>, position?: int, overrides?: (string | null), tenant_override?: bool, metadata?: array<string, mixed>, config_key?: (string | null)}> $definitions
+@param (array<string, (string | list<string>)> | null) $map
+public function fake(array $definitions, array $scopes=[]): void
+@param array<string, array{type: SettingType, default?: mixed, scope?: string, description?: string, rules?: array<int, mixed>, position?: int, overrides?: (string | null), tenant_override?: bool, metadata?: array<string, mixed>, config_key?: (string | null), options?: (list<(bool | float | int | string | BackedEnum)> | class-string<BackedEnum> | null), nullable?: bool, item_rules?: array<int, mixed>}> $definitions
+resolved @param array<string, array{type: Nvl\Settings\Enums\SettingType, default?: mixed, scope?: string, description?: string, rules?: array<int, mixed>, position?: int, overrides?: (string | null), tenant_override?: bool, metadata?: array<string, mixed>, config_key?: (string | null), options?: (list<(bool | float | int | string | BackedEnum)> | class-string<BackedEnum> | null), nullable?: bool, item_rules?: array<int, mixed>}> $definitions
+@param list<ScopeDefinition> $scopes
+resolved @param list<Nvl\Settings\Support\ScopeDefinition> $scopes
 public function get(string $fullKey): Nvl\Settings\Support\Definition
 public function map(): array
-@return array<string, string>
+@return array<string, (string | list<string>)>
 public function refresh(): array
-@return array<string, string>
+@return array<string, (string | list<string>)>
+public function scopes(): array
+@return array<string, ScopeDefinition>
+resolved @return array<string, Nvl\Settings\Support\ScopeDefinition>
 ```
 
 ## Nvl\Settings\Support\ScopeDefinition
 
 ```text
 final readonly class Nvl\Settings\Support\ScopeDefinition
-public function __construct(string $namespace, string $scope="", ?string $label=null, ?string $hint=null, int $order=0): mixed
+public function __construct(string $namespace, string $scope="", ?string $label=null, ?string $hint=null, int $order=0, array $metadata=[]): mixed
+@param array<string, mixed> $metadata
 public function key(): string
 public readonly ?string $hint
 public readonly ?string $label
+public readonly array $metadata
+@param array<string, mixed> $metadata
 public readonly string $namespace
 public readonly int $order
 public readonly string $scope
@@ -547,4 +602,17 @@ public static function integerListBetweenParameters(array $parameters): Nvl\Sett
 public static function integerMapBetween(int $minimum, int $maximum): Nvl\Settings\Rules\IntegerMapBetween
 public static function integerMapBetweenParameters(array $parameters): Nvl\Settings\Rules\IntegerMapBetween
 @param list<string> $parameters
+```
+
+## Nvl\Settings\Testing\InteractsWithSettings
+
+```text
+trait Nvl\Settings\Testing\InteractsWithSettings
+public function defineSettings(array $definitions, array $scopes=[]): void
+@param array<string, array{type: SettingType, default?: mixed, scope?: string, description?: string, rules?: array<int, mixed>, position?: int, overrides?: (string | null), tenant_override?: bool, metadata?: array<string, mixed>, config_key?: (string | null), options?: (list<(bool | float | int | string | BackedEnum)> | class-string<BackedEnum> | null), nullable?: bool, item_rules?: array<int, mixed>}> $definitions
+resolved @param array<string, array{type: Nvl\Settings\Enums\SettingType, default?: mixed, scope?: string, description?: string, rules?: array<int, mixed>, position?: int, overrides?: (string | null), tenant_override?: bool, metadata?: array<string, mixed>, config_key?: (string | null), options?: (list<(bool | float | int | string | BackedEnum)> | class-string<BackedEnum> | null), nullable?: bool, item_rules?: array<int, mixed>}> $definitions
+@param list<ScopeDefinition> $scopes
+resolved @param list<Nvl\Settings\Support\ScopeDefinition> $scopes
+public function setSettingOverrides(array $overrides): void
+@param array<string, mixed> $overrides
 ```

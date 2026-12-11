@@ -242,8 +242,14 @@
             "kind": "class",
             "file": "src/Facades/Setting.php",
             "methods": [
+                "array",
+                "bool",
+                "float",
                 "get",
-                "has"
+                "getMany",
+                "has",
+                "int",
+                "string"
             ],
             "properties": [],
             "constants": []
@@ -315,10 +321,20 @@
             "file": "src/Services/EffectiveValueResolver.php",
             "methods": [
                 "__construct",
-                "get"
+                "array",
+                "bool",
+                "float",
+                "get",
+                "getMany",
+                "inspect",
+                "inspectMany",
+                "int",
+                "string"
             ],
             "properties": [],
-            "constants": []
+            "constants": [
+                "MAX_KEYS"
+            ]
         },
         "Nvl\\Settings\\Services\\PlatformSettingsRuntime": {
             "kind": "class",
@@ -358,6 +374,7 @@
             "file": "src/Services/SettingReader.php",
             "methods": [
                 "__construct",
+                "forScope",
                 "get",
                 "getMany",
                 "paginate"
@@ -371,11 +388,15 @@
             "methods": [
                 "__construct",
                 "reset",
+                "resetMany",
                 "set",
+                "setMany",
                 "sync"
             ],
             "properties": [],
-            "constants": []
+            "constants": [
+                "MAX_BATCH_SIZE"
+            ]
         },
         "Nvl\\Settings\\Services\\SettingsAdopter": {
             "kind": "class",
@@ -419,9 +440,12 @@
                 "configKey",
                 "default",
                 "description",
+                "itemRules",
                 "key",
                 "metadata",
                 "namespace",
+                "nullable",
+                "options",
                 "overrides",
                 "position",
                 "rules",
@@ -443,7 +467,8 @@
                 "fake",
                 "get",
                 "map",
-                "refresh"
+                "refresh",
+                "scopes"
             ],
             "properties": [],
             "constants": [
@@ -462,6 +487,7 @@
             "properties": [
                 "hint",
                 "label",
+                "metadata",
                 "namespace",
                 "order",
                 "scope"
@@ -505,6 +531,16 @@
                 "integerListBetweenParameters",
                 "integerMapBetween",
                 "integerMapBetweenParameters"
+            ],
+            "properties": [],
+            "constants": []
+        },
+        "Nvl\\Settings\\Testing\\InteractsWithSettings": {
+            "kind": "trait",
+            "file": "src/Testing/InteractsWithSettings.php",
+            "methods": [
+                "defineSettings",
+                "setSettingOverrides"
             ],
             "properties": [],
             "constants": []

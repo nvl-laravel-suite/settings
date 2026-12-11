@@ -11,7 +11,7 @@ use Nvl\Settings\Models\Setting;
  * Maps a definition and its optional row to a bounded native result.
  *
  * @phpstan-type Resolved array{key: string, value: mixed, source: string, type: SettingType, revision: int, definition_hash: string, has_override: bool, orphaned: bool, valid_from: ?string, valid_until: ?string}
- * @phpstan-type DefinitionRecord array{key: string, namespace: string, scope: string, type: SettingType, default: mixed, description: string, position: int, metadata: array<string, mixed>, definition_hash: string}
+ * @phpstan-type DefinitionRecord array{key: string, namespace: string, scope: string, type: SettingType, default: mixed, description: string, position: int, metadata: array<string, mixed>, definition_hash: string, options: list<bool|float|int|string>|null, nullable: bool}
  */
 final class SettingRecord
 {
@@ -20,10 +20,28 @@ final class SettingRecord
      */
     public static function resolved(Definition $definition, ?Setting $setting): array
     {
+        return self::effective(
+            $definition,
+            $setting,
+            $setting instanceof Setting ? $setting->resolved() : $definition->default,
+            self::source($setting),
+        );
+    }
+
+    /**
+     * @param  'database'|'config'|'definition'|'caller'  $source
+     * @return Resolved
+     */
+    public static function effective(
+        Definition $definition,
+        ?Setting $setting,
+        mixed $value,
+        string $source,
+    ): array {
         return [
             'key' => self::key($definition),
-            'value' => $setting instanceof Setting ? $setting->resolved() : $definition->default,
-            'source' => self::source($setting),
+            'value' => $value,
+            'source' => $source,
             'type' => $setting instanceof Setting ? $setting->type : $definition->type,
             'revision' => $setting instanceof Setting ? $setting->revision : 0,
             'definition_hash' => $setting instanceof Setting ? $setting->definition_hash : $definition->hash(),
@@ -49,6 +67,8 @@ final class SettingRecord
             'position' => $definition->position,
             'metadata' => $definition->metadata,
             'definition_hash' => $definition->hash(),
+            'options' => $definition->options,
+            'nullable' => $definition->nullable,
         ];
     }
 

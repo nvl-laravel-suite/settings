@@ -12,8 +12,6 @@ use Throwable;
 /**
  * Immutable, validated metadata for one discoverable setting.
  *
- * @param  array<int, mixed>  $rules
- *
  * @api
  */
 final readonly class Definition
@@ -22,7 +20,10 @@ final readonly class Definition
      * Create a setting definition.
      *
      * @param  array<int, mixed>  $rules
+     * @param  bool  $tenantOverride  @deprecated Multi-tenant ownership was removed in v8. Retained for v8.x compatibility.
      * @param  array<string, mixed>  $metadata
+     * @param  list<bool|float|int|string>|null  $options
+     * @param  list<mixed>  $itemRules
      */
     public function __construct(
         public string $namespace,
@@ -34,10 +35,14 @@ final readonly class Definition
         public array $rules,
         public int $position,
         public ?string $overrides,
+        /** @deprecated Multi-tenant ownership was removed in v8. Retained for v8.x compatibility. */
         public bool $tenantOverride,
         public array $metadata,
         public string $source,
         public ?string $configKey = null,
+        public ?array $options = null,
+        public bool $nullable = false,
+        public array $itemRules = [],
     ) {}
 
     /**
@@ -62,6 +67,14 @@ final readonly class Definition
                 'tenant_override' => $this->tenantOverride,
                 'metadata' => $this->metadata,
                 ...($this->configKey === null ? [] : ['config_key' => $this->configKey]),
+                ...($this->options === null ? [] : ['options' => $this->options]),
+                ...($this->nullable ? ['nullable' => true] : []),
+                ...($this->itemRules === [] ? [] : [
+                    'item_rules' => array_map(
+                        self::ruleFingerprint(...),
+                        $this->itemRules,
+                    ),
+                ]),
             ], JSON_THROW_ON_ERROR);
         } catch (InvalidDefinitionException $exception) {
             throw $exception;

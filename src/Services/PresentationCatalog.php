@@ -37,10 +37,12 @@ final readonly class PresentationCatalog
     /** @return list<ScopeDefinition> */
     public function scopes(): array
     {
+        $fileScopes = $this->definitions->scopes();
         $scopes = [];
         foreach ($this->definitions->all() as $definition) {
             $scope = new ScopeDefinition($definition->namespace, $definition->scope);
-            $scopes[$scope->key()] = $this->presentation[$scope->key()] ?? $scope;
+            $key = $scope->key();
+            $scopes[$key] = $this->presentation[$key] ?? $fileScopes[$key] ?? $scope;
         }
         usort($scopes, static fn (ScopeDefinition $a, ScopeDefinition $b): int => [$a->order, $a->key()] <=> [$b->order, $b->key()]);
 

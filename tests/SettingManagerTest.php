@@ -195,11 +195,19 @@ it('rejects malformed JSON and defaults that violate their declared type', funct
     ],
     'missing explicit default' => ['missing-default', 'must declare an explicit default'],
     'unknown definition key' => ['unknown-key', 'contains unknown keys'],
-    'mismatched filename namespace' => [
-        'mismatched-namespace',
-        'does not match filename namespace',
-    ],
 ]);
+
+it('honors an explicit namespace that differs from the definition filename', function (): void {
+    config()->set('nvl-settings.discovery.paths', [__DIR__.'/Fixtures/mismatched-namespace']);
+    app()->forgetInstance(DefinitionRepository::class);
+
+    $repository = app(DefinitionRepository::class);
+    $definitions = $repository->all();
+
+    expect($definitions)->toHaveKey('different.page_size')
+        ->and($definitions['different.page_size']->namespace)->toBe('different')
+        ->and($definitions['different.page_size']->default)->toBe(24);
+});
 
 it('enforces configured source count and byte limits before parsing', function (): void {
     config()->set('nvl-settings.discovery.maximum_files', 1);

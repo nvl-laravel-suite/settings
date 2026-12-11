@@ -6,6 +6,7 @@ namespace Nvl\Settings\Services;
 
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Closure;
 use DateTimeInterface;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Connection;
@@ -45,6 +46,8 @@ use Nvl\Support\Events\DomainEventDispatcher;
  */
 final readonly class SettingWriter
 {
+    public const int MAX_BATCH_SIZE = 500;
+
     /**
      * Create the stable settings synchronization boundary.
      */
@@ -75,6 +78,348 @@ final readonly class SettingWriter
         array $options = [],
     ): array {
         return $this->setValue($key, $value, $actor, $expectedRevision, $options);
+    }
+
+    /**
+     * Persist up to 500 typed overrides atomically with per-key optimistic concurrency and sorted row locks.
+     * Validates every key upfront and aggregates errors under each full setting key.
+     * An optional cross-field callback runs inside the locked write boundary before persistence.
+     *
+     * @param  array<string, array{value: mixed, expected_revision?: int|null, valid_from?: DateTimeInterface|string|null, valid_until?: DateTimeInterface|string|null}>  $mutations
+     * @param  (Closure(array<string, mixed>, array<string, Definition>): (array<string, list<string>|string>|null|void))|null  $validate
+     * @return array<string, Resolved>
+     */
+    public function setMany(
+        array $mutations,
+        Authenticatable|SystemActor $actor,
+        ?Closure $validate = null,
+    ): array {
+        if (count($mutations) > self::MAX_BATCH_SIZE) {
+            throw new InvalidArgumentException('At most 500 setting mutations may be supplied.');
+        }
+
+        $actor = $this->actors->resolve($actor);
+
+        if ($mutations === []) {
+            return [];
+        }
+
+        $callerOrder = array_keys($mutations);
+
+        foreach ($callerOrder as $key) {
+            $this->authorization->authorize($actor, SettingAbility::Set, $key);
+        }
+
+        $prepared = [];
+        $definitions = [];
+        $validationErrors = [];
+
+        foreach ($mutations as $key => $entry) {
+            if (array_diff(array_keys($entry), ['value', 'expected_revision', 'valid_from', 'valid_until']) !== []) {
+                throw new InvalidArgumentException('Unknown setting mutation option.');
+            }
+
+            $expectedRevision = $entry['expected_revision'] ?? null;
+            if ($expectedRevision !== null && $expectedRevision < 0) {
+                throw new InvalidArgumentException('Expected revision must be nonnegative.');
+            }
+
+            $prepared[$key] = [
+                'value' => $entry['value'],
+                'expected_revision' => $expectedRevision,
+                'has_valid_from' => array_key_exists('valid_from', $entry),
+                'raw_valid_from' => $entry['valid_from'] ?? null,
+                'has_valid_until' => array_key_exists('valid_until', $entry),
+                'raw_valid_until' => $entry['valid_until'] ?? null,
+            ];
+        }
+
+        foreach ($callerOrder as $key) {
+            $definitions[$key] = $this->definitions->get($key);
+        }
+
+        /** @var array<string, array{value: mixed, expected_revision: ?int, has_valid_from: bool, valid_from: ?CarbonImmutable, has_valid_until: bool, valid_until: ?CarbonImmutable}> $validated */
+        $validated = [];
+
+        foreach ($callerOrder as $key) {
+            $definition = $definitions[$key];
+            $item = $prepared[$key];
+            $keyErrors = [];
+
+            try {
+                $this->values->validate($definition, $item['value'], $key);
+            } catch (ValidationException $exception) {
+                $keyErrors = [...$keyErrors, ...$this->flattenValidationMessages($exception)];
+            }
+
+            $providedFrom = null;
+            if ($item['has_valid_from']) {
+                try {
+                    $providedFrom = $this->parseValidity('valid_from', $item['raw_valid_from']);
+                } catch (ValidationException $exception) {
+                    $keyErrors = [...$keyErrors, ...$this->flattenValidationMessages($exception)];
+                }
+            }
+
+            $providedUntil = null;
+            if ($item['has_valid_until']) {
+                try {
+                    $providedUntil = $this->parseValidity('valid_until', $item['raw_valid_until']);
+                } catch (ValidationException $exception) {
+                    $keyErrors = [...$keyErrors, ...$this->flattenValidationMessages($exception)];
+                }
+            }
+
+            if ($definition->overrides !== null && ($providedFrom !== null || $providedUntil !== null)) {
+                $keyErrors[] = 'Configuration overrides cannot use scheduled validity windows.';
+            }
+
+            if ($keyErrors !== []) {
+                $validationErrors[$key] = $keyErrors;
+
+                continue;
+            }
+
+            $validated[$key] = [
+                'value' => $item['value'],
+                'expected_revision' => $item['expected_revision'],
+                'has_valid_from' => $item['has_valid_from'],
+                'valid_from' => $providedFrom,
+                'has_valid_until' => $item['has_valid_until'],
+                'valid_until' => $providedUntil,
+            ];
+        }
+
+        if ($validationErrors !== []) {
+            throw ValidationException::withMessages($validationErrors);
+        }
+
+        $sortedKeys = $this->sortKeysForLocking($callerOrder, $definitions);
+        $connection = $this->database->connection((SettingModelRegistry::newInstance())->getConnectionName());
+
+        /** @var array<string, Setting> $saved */
+        $saved = $connection->transaction(function () use (
+            $actor,
+            $connection,
+            $definitions,
+            $sortedKeys,
+            $validate,
+            $validated,
+        ): array {
+            /** @var array<string, array{setting: ?Setting, valid_from: ?CarbonInterface, valid_until: ?CarbonInterface}> $locked */
+            $locked = [];
+            $windowErrors = [];
+            $proposedValues = [];
+
+            foreach ($sortedKeys as $key) {
+                $definition = $definitions[$key];
+                $item = $validated[$key];
+                $setting = $this->identityQuery($definition)->lockForUpdate()->first();
+
+                $validFrom = $item['has_valid_from'] ? $item['valid_from'] : $setting?->valid_from;
+                $validUntil = $item['has_valid_until'] ? $item['valid_until'] : $setting?->valid_until;
+                if ($definition->overrides !== null) {
+                    $validFrom = null;
+                    $validUntil = null;
+                }
+
+                try {
+                    $this->validateWindow($validFrom, $validUntil);
+                } catch (ValidationException $exception) {
+                    $windowErrors[$key] = $this->flattenValidationMessages($exception);
+                }
+
+                $locked[$key] = [
+                    'setting' => $setting,
+                    'valid_from' => $validFrom,
+                    'valid_until' => $validUntil,
+                ];
+                $proposedValues[$key] = $definition->type->deserialize($definition->type->serialize($item['value']));
+            }
+
+            if ($windowErrors !== []) {
+                throw ValidationException::withMessages($windowErrors);
+            }
+
+            foreach ($sortedKeys as $key) {
+                $setting = $locked[$key]['setting'];
+                $expectedRevision = $validated[$key]['expected_revision'];
+
+                if (! $setting instanceof Setting) {
+                    if ($expectedRevision !== null && $expectedRevision !== 0) {
+                        throw StaleSettingVersionException::forKey($key);
+                    }
+                } elseif ($expectedRevision === null || $setting->revision !== $expectedRevision) {
+                    throw StaleSettingVersionException::forKey($key);
+                }
+            }
+
+            if ($validate !== null) {
+                $crossErrors = $validate($proposedValues, $definitions);
+                if (is_array($crossErrors) && $crossErrors !== []) {
+                    $normalized = [];
+                    foreach ($crossErrors as $errorKey => $messages) {
+                        $normalized[$errorKey] = is_array($messages)
+                            ? $messages
+                            : [$messages];
+                    }
+
+                    throw ValidationException::withMessages($normalized);
+                }
+            }
+
+            $persisted = [];
+            $changed = [];
+
+            foreach ($sortedKeys as $key) {
+                $definition = $definitions[$key];
+                $item = $validated[$key];
+                $state = $locked[$key];
+                $result = $this->persistSetting(
+                    $definition,
+                    $key,
+                    $item['value'],
+                    $item['expected_revision'],
+                    $state['setting'],
+                    $state['valid_from'],
+                    $state['valid_until'],
+                );
+                $persisted[$key] = $result['setting'];
+                if ($result['changed']) {
+                    $changed[] = $result['setting'];
+                }
+            }
+
+            if ($changed !== []) {
+                $this->cache->flushAfterCommit();
+                foreach ($changed as $setting) {
+                    $this->publishChange($setting, 'set', $actor, $connection);
+                }
+            }
+
+            return $persisted;
+        });
+
+        $results = [];
+        foreach ($callerOrder as $key) {
+            $results[$key] = SettingRecord::resolved($definitions[$key], $saved[$key]);
+        }
+
+        return $results;
+    }
+
+    /**
+     * Clear up to 500 overrides atomically with per-key optimistic concurrency and sorted row locks.
+     *
+     * @param  array<string, int>  $expectedRevisions  Map of full setting key => positive expected revision.
+     * @return array<string, Resolved>
+     */
+    public function resetMany(
+        array $expectedRevisions,
+        Authenticatable|SystemActor $actor,
+    ): array {
+        if (count($expectedRevisions) > self::MAX_BATCH_SIZE) {
+            throw new InvalidArgumentException('At most 500 setting resets may be supplied.');
+        }
+
+        $actor = $this->actors->resolve($actor);
+
+        if ($expectedRevisions === []) {
+            return [];
+        }
+
+        $callerOrder = array_keys($expectedRevisions);
+
+        foreach ($callerOrder as $key) {
+            $this->authorization->authorize($actor, SettingAbility::Reset, $key);
+        }
+
+        $revisions = [];
+
+        foreach ($expectedRevisions as $key => $expectedRevision) {
+            if ($expectedRevision < 1) {
+                throw new InvalidArgumentException('Expected revision must be positive.');
+            }
+            $revisions[$key] = $expectedRevision;
+        }
+
+        $definitions = [];
+        foreach ($callerOrder as $key) {
+            $definitions[$key] = $this->definitions->get($key);
+        }
+
+        $sortedKeys = $this->sortKeysForLocking($callerOrder, $definitions);
+        $connection = $this->database->connection((SettingModelRegistry::newInstance())->getConnectionName());
+
+        /** @var array<string, Setting> $saved */
+        $saved = $connection->transaction(function () use (
+            $actor,
+            $connection,
+            $definitions,
+            $revisions,
+            $sortedKeys,
+        ): array {
+            $locked = [];
+
+            foreach ($sortedKeys as $key) {
+                $setting = $this->identityQuery($definitions[$key])->lockForUpdate()->firstOrFail();
+                if ($setting->revision !== $revisions[$key]) {
+                    throw StaleSettingVersionException::forKey($key);
+                }
+                $locked[$key] = $setting;
+            }
+
+            $persisted = [];
+            $changed = [];
+
+            foreach ($sortedKeys as $key) {
+                $definition = $definitions[$key];
+                $setting = $locked[$key];
+
+                if (! $setting->isCustomised()) {
+                    $persisted[$key] = $setting;
+
+                    continue;
+                }
+
+                $definitionChanged = $setting->definition_hash !== $definition->hash();
+                $setting->fill([
+                    'type' => $definition->type,
+                    'value' => null,
+                    'has_override' => false,
+                    'fallback' => $definition->default,
+                    'definition_hash' => $definition->hash(),
+                    'orphaned_at' => null,
+                    'valid_from' => null,
+                    'valid_until' => null,
+                ]);
+                if ($definitionChanged) {
+                    $setting->metadata = $definition->metadata;
+                }
+                if (! $setting->save()) {
+                    throw SettingWriteRejectedException::forKey($key);
+                }
+                $setting->refresh();
+                $persisted[$key] = $setting;
+                $changed[] = $setting;
+            }
+
+            if ($changed !== []) {
+                $this->cache->flushAfterCommit();
+                foreach ($changed as $setting) {
+                    $this->publishChange($setting, 'reset', $actor, $connection);
+                }
+            }
+
+            return $persisted;
+        });
+
+        $results = [];
+        foreach ($callerOrder as $key) {
+            $results[$key] = SettingRecord::resolved($definitions[$key], $saved[$key]);
+        }
+
+        return $results;
     }
 
     /**
@@ -119,7 +464,6 @@ final readonly class SettingWriter
             $actor, $connection, $definition, $expectedRevision, $key, $options, $providedFrom, $providedUntil, $value, $source,
         ): Setting {
             $setting = $this->identityQuery($definition)->lockForUpdate()->first();
-            $created = false;
             $validFrom = array_key_exists('valid_from', $options) ? $providedFrom : $setting?->valid_from;
             $validUntil = array_key_exists('valid_until', $options) ? $providedUntil : $setting?->valid_until;
             if ($definition->overrides !== null) {
@@ -144,76 +488,157 @@ final readonly class SettingWriter
                 return $setting;
             }
 
-            if (! $setting instanceof Setting) {
-                if ($expectedRevision !== null && $expectedRevision !== 0) {
-                    throw StaleSettingVersionException::forKey($key);
-                }
-                $this->assertUnambiguousIdentity($definition, $key);
-                $now = now();
-                $inserted = $this->creator->insert([
-                    'id' => $source['id'] ?? (string) Str::uuid(),
-                    'namespace' => $definition->namespace,
-                    'scope' => $definition->scope,
-                    'key' => $definition->key,
-                    'type' => $definition->type->value,
-                    'value' => $definition->type->serialize($value),
-                    'has_override' => true,
-                    'fallback' => $definition->type->serialize($definition->default),
-                    'metadata' => json_encode($definition->metadata, JSON_THROW_ON_ERROR),
-                    'definition_hash' => $definition->hash(),
-                    'revision' => 1,
-                    'valid_from' => $validFrom?->format('Y-m-d H:i:s'),
-                    'valid_until' => $validUntil?->format('Y-m-d H:i:s'),
-                    'synced_at' => $now,
-                    'orphaned_at' => null,
-                    'created_at' => $source === null ? $now : $source['created_at'],
-                    'updated_at' => $source === null ? $now : $source['updated_at'],
-                ]);
-                if ($inserted === 0 && $source !== null) {
-                    throw StaleSettingVersionException::forKey($key);
-                }
-                $setting = $this->identityQuery($definition)->lockForUpdate()->firstOrFail();
-                if ($inserted === 0 && $expectedRevision === 0) {
-                    throw StaleSettingVersionException::forKey($key);
-                }
-                $created = $inserted === 1;
-            }
-            if (! $created && ($expectedRevision === null || $setting->revision !== $expectedRevision)) {
-                throw StaleSettingVersionException::forKey($key);
-            }
-            if (! $created) {
-                // JSON storage may reorder metadata keys, so only a changed definition rewrites them.
-                $definitionChanged = $setting->definition_hash !== $definition->hash();
-                $setting->fill([
-                    'type' => $definition->type,
-                    'value' => $value,
-                    'has_override' => true,
-                    'fallback' => $definition->default,
-                    'definition_hash' => $definition->hash(),
-                    'orphaned_at' => null,
-                    'valid_from' => $validFrom,
-                    'valid_until' => $validUntil,
-                ]);
-                if ($definitionChanged) {
-                    $setting->metadata = $definition->metadata;
-                }
-                if ($setting->isDirty()) {
-                    $setting->synced_at = now();
-                    if (! $setting->save()) {
-                        throw SettingWriteRejectedException::forKey($key);
-                    }
-                    $setting->refresh();
-                }
-            }
-            if ($created || $setting->wasChanged()) {
+            $result = $this->persistSetting(
+                $definition,
+                $key,
+                $value,
+                $expectedRevision,
+                $setting,
+                $validFrom,
+                $validUntil,
+                $source,
+            );
+            if ($result['changed']) {
                 $this->cache->flushAfterCommit();
-                $this->publishChange($setting, 'set', $actor, $connection);
+                $this->publishChange($result['setting'], 'set', $actor, $connection);
             }
 
-            return $setting;
+            return $result['setting'];
         });
 
         return SettingRecord::resolved($definition, $setting);
+    }
+
+    /**
+     * Insert or update one already-locked setting row inside an active transaction.
+     *
+     * @param  array{id:string,created_at:?string,updated_at:?string}|null  $source
+     * @return array{setting: Setting, changed: bool}
+     */
+    private function persistSetting(
+        Definition $definition,
+        string $key,
+        mixed $value,
+        ?int $expectedRevision,
+        ?Setting $setting,
+        ?CarbonInterface $validFrom,
+        ?CarbonInterface $validUntil,
+        ?array $source = null,
+    ): array {
+        $created = false;
+
+        if (! $setting instanceof Setting) {
+            if ($expectedRevision !== null && $expectedRevision !== 0) {
+                throw StaleSettingVersionException::forKey($key);
+            }
+            $this->assertUnambiguousIdentity($definition, $key);
+            $now = now();
+            $inserted = $this->creator->insert([
+                'id' => $source['id'] ?? (string) Str::uuid(),
+                'namespace' => $definition->namespace,
+                'scope' => $definition->scope,
+                'key' => $definition->key,
+                'type' => $definition->type->value,
+                'value' => $definition->type->serialize($value),
+                'has_override' => true,
+                'fallback' => $definition->type->serialize($definition->default),
+                'metadata' => json_encode($definition->metadata, JSON_THROW_ON_ERROR),
+                'definition_hash' => $definition->hash(),
+                'revision' => 1,
+                'valid_from' => $validFrom?->format('Y-m-d H:i:s'),
+                'valid_until' => $validUntil?->format('Y-m-d H:i:s'),
+                'synced_at' => $now,
+                'orphaned_at' => null,
+                'created_at' => $source === null ? $now : $source['created_at'],
+                'updated_at' => $source === null ? $now : $source['updated_at'],
+            ]);
+            if ($inserted === 0 && $source !== null) {
+                throw StaleSettingVersionException::forKey($key);
+            }
+            $setting = $this->identityQuery($definition)->lockForUpdate()->firstOrFail();
+            if ($inserted === 0 && $expectedRevision === 0) {
+                throw StaleSettingVersionException::forKey($key);
+            }
+            $created = $inserted === 1;
+        }
+        if (! $created && ($expectedRevision === null || $setting->revision !== $expectedRevision)) {
+            throw StaleSettingVersionException::forKey($key);
+        }
+        if (! $created) {
+            // JSON storage may reorder metadata keys, so only a changed definition rewrites them.
+            $definitionChanged = $setting->definition_hash !== $definition->hash();
+            $setting->fill([
+                'type' => $definition->type,
+                'value' => $value,
+                'has_override' => true,
+                'fallback' => $definition->default,
+                'definition_hash' => $definition->hash(),
+                'orphaned_at' => null,
+                'valid_from' => $validFrom,
+                'valid_until' => $validUntil,
+            ]);
+            if ($definitionChanged) {
+                $setting->metadata = $definition->metadata;
+            }
+            if ($setting->isDirty()) {
+                $setting->synced_at = now();
+                if (! $setting->save()) {
+                    throw SettingWriteRejectedException::forKey($key);
+                }
+                $setting->refresh();
+            }
+        }
+
+        return [
+            'setting' => $setting,
+            'changed' => $created || $setting->wasChanged(),
+        ];
+    }
+
+    /**
+     * Order setting keys canonically by unique index tuple (namespace, scope, key) for deadlock-free locking.
+     *
+     * @param  list<string>  $keys
+     * @param  array<string, Definition>  $definitions
+     * @return list<string>
+     */
+    private function sortKeysForLocking(array $keys, array $definitions): array
+    {
+        usort($keys, static fn (string $left, string $right): int => [
+            $definitions[$left]->namespace,
+            $definitions[$left]->scope,
+            $definitions[$left]->key,
+        ] <=> [
+            $definitions[$right]->namespace,
+            $definitions[$right]->scope,
+            $definitions[$right]->key,
+        ]);
+
+        return $keys;
+    }
+
+    /**
+     * Flatten every string message from a validation exception.
+     *
+     * @return list<string>
+     */
+    private function flattenValidationMessages(ValidationException $exception): array
+    {
+        $messages = [];
+
+        foreach ($exception->errors() as $fieldMessages) {
+            if (! is_array($fieldMessages)) {
+                continue;
+            }
+
+            foreach ($fieldMessages as $message) {
+                if (is_string($message)) {
+                    $messages[] = $message;
+                }
+            }
+        }
+
+        return $messages !== [] ? $messages : [$exception->getMessage()];
     }
 
     /**

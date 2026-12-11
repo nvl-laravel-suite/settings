@@ -82,10 +82,12 @@ it('rebuilds malformed primitive cache payloads before model hydration', functio
     $malformed = Cache::store('array')->get($key);
     $malformed[0]['value'] = 1.25;
     Cache::store('array')->forever($key, $malformed);
+    app(SettingCache::class)->flushMemory();
 
     expect($repository->get('catalog.enabled'))->toBeTrue()
         ->and(app(SettingCache::class)->records())->toHaveCount(1)
         ->and(Cache::store('array')->get($key))->toBeArray()
+        ->and(Cache::store('array')->get($key)[0]['value'])->toBe('1')
         ->and(Cache::store('array')->get($key)[0])->toHaveKeys([
             'id',
             'namespace',

@@ -29,13 +29,25 @@ final readonly class SettingsSourceValidator
         $map = $this->definitions->refresh();
         $definitions = $this->definitions->all();
         $namespaces = array_keys($map);
+        $paths = [];
+
+        foreach ($map as $entry) {
+            if (is_array($entry)) {
+                foreach ($entry as $path) {
+                    $paths[] = $path;
+                }
+            } else {
+                $paths[] = $entry;
+            }
+        }
+
         $sourceFiles = array_map(
             static fn (string $path): string => basename($path),
-            array_values($map),
+            $paths,
         );
         sort($namespaces);
         sort($sourceFiles);
 
-        return ['valid' => true, 'source_count' => count($map), 'definition_count' => count($definitions), 'namespaces' => $namespaces, 'source_files' => $sourceFiles, 'missing_roots' => $this->definitions->missingRoots(), 'checksum' => $this->definitions->checksum($map), 'error' => null];
+        return ['valid' => true, 'source_count' => count($paths), 'definition_count' => count($definitions), 'namespaces' => $namespaces, 'source_files' => $sourceFiles, 'missing_roots' => $this->definitions->missingRoots(), 'checksum' => $this->definitions->checksum($map), 'error' => null];
     }
 }

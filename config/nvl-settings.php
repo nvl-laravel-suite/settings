@@ -50,6 +50,7 @@ return [
         'store' => null,
         'key' => 'nvl:settings:v2',
         'ttl' => 300,
+        'strategy' => 'record', // record | snapshot
     ],
 
     'overrides' => [
