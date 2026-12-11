@@ -5,6 +5,14 @@ All notable changes to `nvl/settings` are documented here.
 
 ## [Unreleased]
 
+## [8.1.0] - 2026-12-11
+
+<!-- NVL GENERATED CHANGES START -->
+### Changed
+
+- add batch writes, request memoization, first-class options, inspection helpers, multi-file namespaces, and public testing trait
+<!-- NVL GENERATED CHANGES END -->
+
 ## [8.0.1] - 2026-12-10
 
 <!-- NVL GENERATED CHANGES START -->
