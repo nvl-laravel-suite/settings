@@ -14,7 +14,8 @@ final class DoctorCommand extends Command
 {
     protected $signature = 'nvl:settings:doctor
         {--strict : Treat warnings as failures}
-        {--format=text : Output format: text or json}';
+        {--format=text : Output format: text or json}
+        {--json : Output JSON (shorthand for --format=json)}';
 
     protected $description = 'Inspect Settings schema and definition readiness';
 
@@ -30,7 +31,7 @@ final class DoctorCommand extends Command
                 && ($strict || $check['severity'] === 'error'),
         );
 
-        if ($this->option('format') === 'json') {
+        if ($this->option('json') || $this->option('format') === 'json') {
             $this->line((string) json_encode([
                 'healthy' => ! $failed,
                 'checks' => array_map(

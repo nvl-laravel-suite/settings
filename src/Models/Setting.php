@@ -6,6 +6,7 @@ namespace Nvl\Settings\Models;
 
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Nvl\Settings\Casts\SettingValueCast;
@@ -168,9 +169,11 @@ class Setting extends Model
     /**
      * Return the package's runtime fixture factory.
      *
+     * @return Factory<Setting>
+     *
      * @internal
      */
-    protected static function newFactory(): SettingFactory
+    protected static function newFactory(): Factory
     {
         return SettingFactory::new();
     }
